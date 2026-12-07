@@ -1,0 +1,10 @@
+# Linux scheduler in UTC; examples assume REPORT_TIMEZONE=Africa/Lagos.
+# Weekly: Monday 07:00 Lagos, then retry at 08:00 and 09:00.
+0 6,7,8 * * 1 /srv/stockroom/ops/weekly-report.sh --period weekly
+# Monthly: first day 07:15 Lagos, then retry at 08:15 and 09:15.
+15 6,7,8 1 * * /srv/stockroom/ops/weekly-report.sh --period monthly
+# If Monday is also the first, the shared lock prevents simultaneous sends;
+# monitor exit 75 and retry. Completed deliveries are skipped by period/start/user.
+# At-least-once delivery: an SMTP acknowledgement lost before recording may duplicate.
+# For delayed recovery specify --week-start or --month-start explicitly.
+# The wrapper reads protected configuration. Never log --dry-run previews.

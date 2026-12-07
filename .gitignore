@@ -1,0 +1,28 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+
+# Local databases and backups contain private business data.
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.sqlite-*
+
+# Local Python and Node environments.
+.venv/
+venv/
+env/
+node_modules/
+
+# Generated reports, credentials, and local tooling artifacts.
+*.log
+credentials*.json
+service-account*.json
+ops/report.env
+.review-tmp/
+.DS_Store
+Thumbs.db

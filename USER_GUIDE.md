@@ -1,0 +1,84 @@
+# Stockroom: everyday guide
+
+## Start the app
+
+1. Open the Stockroom address given to you by your administrator.
+2. Sign in with your email and password. If you are setting up a new company, choose **Create a workspace** while online. Each company starts in its own workspace; ask your owner to add you to an existing workspace if your company already has one.
+3. Use **Products**, **Sales**, **Reports** and **Team** in the menu. Some options appear only for owners or managers.
+4. If your account has access to more than one business, use the business selector in the sidebar to switch. Each business has its own inventory, sales, team and reports. Use **Account** for sign-in details, **Businesses** to create or switch workspaces, and **Billing** to compare Basic (one business), Standard (two to five businesses) or Premium (unlimited). New accounts receive a three-month Standard trial. In development, business creation is open for testing. An owner with multiple businesses can permanently delete one from this page. Deletion requires typing its exact name and checking the confirmation box; it erases this business and removes teammate accounts that have no access to another business. Sync every device first. At least one owned business must remain.
+
+For a local test, see `README.md`. This is a starter app. It needs secure hosting and a security review before real companies use it.
+
+## Add a product
+
+While online, choose **Products → Add product** and enter:
+
+- **Product name** and **Product code**: a name and code to identify the product.
+- **How many items do you have now?**: how many items you have now when you add the product.
+- **How much will you sell each item for?**: the regular retail price.
+- **Wholesale price / item**: calculated as the cost price plus half the difference between cost and retail price. Type another value to override it, or choose **Use calculated price** to return to the formula. The calculated cost uses the current average cost of stock.
+- **What did you pay for each item?**: what you paid for one item. Leave it blank if you don't know; enter zero only if it really cost nothing.
+- **Show stock as low when this many items are left**: the number of items left at which you want the dashboard to mark the product as low. It is marked low when the number left is at or below this number.
+
+For example:
+
+1. Enter **10** as the number of items you have now: you have 10 items now.
+2. Set the number at which stock is marked low to **3**, then save the product.
+3. When 3, 2, 1 or 0 items are left, the dashboard includes it under **Needs attention**. At 0, its status says **Out of stock**. With 4 or more left, it is not marked low.
+
+**Estimated stock** is the number of items the device thinks you have now; it may be wrong until all devices sync. This dashboard flag does not send an automatic push notification or low-stock email. Optional scheduled report emails can include low-stock products if an administrator has set them up.
+
+### Import products from a spreadsheet
+
+Owners and managers can choose **Products → Import spreadsheet** while online. Download the sample template or use the app's inventory CSV export directly. The importer auto-matches common heading synonyms for product name, SKU/model, category, quantity, selling price, and purchase cost; unrelated columns are ignored. Wrapped names are normalized. Blank or repeated SKU/model values receive stable generated codes, and identical duplicate rows are combined. Products whose SKU already exists are not added again; if the spreadsheet includes a different cost price, the saved cost price and current stock valuation are updated and shown in the preview. Prices and costs in decimal columns are in the company's currency; `price_cents`, `purchase_cost_cents` and `cost_price_cents` columns use integer hundredths. Blank selling prices and costs stay unknown and can be filled in by editing the product later; purchase cost is never substituted for selling price. Products without a selling price cannot be sold until the selling price is added. The whole import is validated before it is committed, and imported products refresh this device's offline catalog.
+
+### Delete a product
+
+Owners and managers can choose **Delete** on an individual product. If it has confirmed sales, the app asks you to confirm removal from the active product list. Confirmed sales and stock movement history stay available for records and reports; the product can no longer be sold. Sync this and other devices first so saved offline changes are not left behind.
+
+### Delete all products
+
+The business owner can use **Delete all products** to remove the current catalog and stock movement history in one operation. The owner must type the exact business name and acknowledge the permanent deletion. Confirmed sales history is preserved; if any product is linked to a sale, the bulk deletion stops without deleting any products. Connect and sync devices first because offline changes for deleted products may not be accepted later.
+
+## Add more stock
+
+Owners and managers choose **Products → Adjust / restock**, enter a positive quantity and a reason, then save. The cost price is optional: leave it blank to keep the saved cost price, or enter a new one to update it. This can be done offline after the device has been set up for offline use. The change is saved on this device first; it is not confirmed until it syncs. To reduce stock, connect and resolve any saved changes first.
+
+The saved **Cost Price** remains available when stock reaches zero. Entering a new cost during restock updates it; leaving cost blank keeps it. The app also calculates an average cost for stock bought at different prices. For example, 10 items at 2.00 plus 10 items at 4.00 have an average cost of 3.00 per item. The app uses that average to calculate the cost of items sold. Small rounding differences may occur.
+
+## Record a sale
+
+Choose **Sales → New sale or resume draft**, select a product and quantity, and save the sale to the device. It can be saved offline. When the sale syncs, the server checks stock and uses the selling price and average purchase cost at that time. Check **Sales history** after sync to see the confirmed sale and its profit or loss.
+
+**Gross profit** is money from sales minus the purchase cost of the items sold. It does not include rent, salaries, taxes or other expenses. If you sell three items for 5.00 each and their average cost is 3.00 each, gross profit is 15.00 − 9.00 = 6.00. A negative result is a loss before other expenses.
+
+### Import sales from a spreadsheet
+
+Owners and managers can choose **Sales → Import spreadsheet** while online. Use the sample template or a Google Sheets Sales export. Each row needs a SKU and quantity. Optional columns include `sale_id` (rows with the same ID are one sale), `date` (ISO date/time), `unit_price` or `unit_price_cents`, `note`, and `cost_total_cents`. If price is blank, the product's current selling price is used. Blank cost stays **Unknown**, so reports do not invent historical profit. If date is blank, the import time is used.
+
+The **Also subtract imported quantities from current stock** box is off by default. Leave it off when your current stock already reflects these past sales. Turn it on only when the uploaded quantities still need to come out of stock; the app checks available stock and records movements. Imports require an empty saved-change queue on this device. The whole spreadsheet is validated and committed together. Importing the exact same file again in the same business will not duplicate its records. Imported transactions are server-confirmed; they are not placed in the offline queue.
+
+## Use a device offline
+
+1. While online, sign in on each private device and choose **Enable offline access**. Wait until the app says it is ready.
+2. When offline, you can record sales and positive restocks for products already on that device. Wait until the app says the change is saved before closing it.
+3. Reopen the same site in the same browser profile after a restart. Keep the app open when the internet returns, or reopen it online. It tries to sync on its own. You can also select **Check connection and send saved changes**.
+4. Check **Sales → On this device**. If a change is blocked, later changes wait. Check the reason and compare it with sales or stock history before removing or re-entering it. A change whose response was lost may already be recorded.
+
+Devices cannot see each other's offline changes until they sync. Your stock number is an estimate while other devices are offline. Do not clear browser data: unsynced changes can be lost. Syncing does not run while the browser is closed, and browser storage can be lost or cleared. A compatible browser with Web Locks is needed for sync. Use a private device and browser profile.
+
+## Reports
+
+Owners and managers can open **Reports**, choose a sales period, select **Create report**, then **Print report**. The report shows confirmed sales by product, quantities, sales, purchase cost and gross profit or loss. It also shows totals and a current stock snapshot.
+
+The server cannot include changes still saved on an offline device. Sync all devices first if you need the most complete report. Optional weekly and monthly report emails go to active owners and managers **only after** an administrator sets up email delivery and the schedule. They cover the last completed week or month and include current stock when the report is created. The reports show gross profit, not profit after all expenses.
+
+If a cost or profit says **Unknown**, the purchase cost was not recorded. It is not the same as zero.
+
+## Set a cost for existing stock
+
+While online, an owner or manager can choose **Cost Price** on a product. Enter a saved cost price **per item**, confirm the warning, and save. It remains available even when no stock is on hand. Sync every device and resolve blocked changes first. This sets an estimate for current stock; it does not change the cost of past sales. Changing it replaces the estimated cost of current stock; it does not change the cost of past sales.
+
+## Moving from an older version
+
+Read **Upgrade from an earlier ZIP** in `RUNBOOK.md` before upgrading. Earlier versions could apply an offline change to the wrong product if a deleted product's number was reused. This version blocks changes it cannot safely match. Keep pending changes on each device, back up the database, and check blocked entries against your records before removing them. The update cannot automatically repair any past mistakes.

@@ -1,0 +1,1250 @@
+'use strict';
+const $ = (s, root = document) => root.querySelector(s);
+const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+const state = { session: null, products: [], movements: [], sales: [], users: [], workspaces: [], subscription: null, paymentMethod: null, subscriptionRequired: true, planOptions: [], billingPeriod: 'monthly', errors: {}, view: 'overview' };
+const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const money = cents => { const n = Number(cents ?? 0); if (!Number.isSafeInteger(n)) return 'Amount exceeds display limit'; const abs = Math.abs(n); return `${n < 0 ? '-' : ''}${Math.floor(abs / 100).toLocaleString()}.${String(abs % 100).padStart(2,'0')}`; };
+const costMoney = value => value == null || value === '' || !Number.isFinite(Number(value)) ? 'Unknown' : money(value);
+const profitMoney = value => value == null || value === '' || !Number.isFinite(Number(value)) ? 'Unknown' : Number(value) < 0 ? `<span class="negative-profit">${money(value)} (loss)</span>` : money(value);
+const number = n => Number(n || 0).toLocaleString();
+const date = value => { if (!value) return '—'; const d = new Date(String(value).replace(' ', 'T') + (String(value).includes('T') || /Z|[+-]\d\d:\d\d$/.test(value) ? '' : 'Z')); return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString(undefined, {dateStyle:'medium',timeStyle:'short'}); };
+const compactDate = value => { if (!value) return '-'; const d = new Date(String(value).replace(' ', 'T') + (String(value).includes('T') || /Z|[+-]\d\d:\d\d$/.test(value) ? '' : 'Z')); return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}); };
+const cap = s => String(s || '').replace(/^./, c => c.toUpperCase());
+const canManage = () => device.online && ['owner','manager'].includes(state.session?.user.role);
+const canRestock = () => ['owner','manager'].includes(state.session?.user.role) && device.storage && (device.online || device.trusted);
+const canSell = () => ['owner','manager','staff'].includes(state.session?.user.role);
+const isOwner = () => device.online && state.session?.user.role === 'owner';
+const canManageBilling = () => device.online && state.session?.user.account_role==='owner';
+const canReport = () => ['owner','manager'].includes(state.session?.user.role);
+let reportGeneration = 0, reportData = null, reportBusy = false, businessToDelete = null;
+let toastTimer, lastQueueMarkup;
+function notify(message) { const node = $('#toast'); node.textContent = message; node.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { node.hidden = true; }, 4500); }
+function formError(form, message = '') { const el = $('.form-error', form); if (el) { el.textContent = message; el.hidden = !message; } }
+function addPasswordVisibilityToggles(){
+  $$('input[type="password"]').forEach((input,index)=>{
+    const wrap=document.createElement('span');wrap.className='password-input-wrap';
+    if(!input.id)input.id=`password-visibility-${index+1}`;
+    input.before(wrap);wrap.append(input);
+    const button=document.createElement('button');button.type='button';button.className='password-visibility-toggle';button.setAttribute('aria-label','Show password');button.setAttribute('aria-controls',input.id);button.setAttribute('aria-pressed','false');button.title='Show password';
+    button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2.5 12s3.4-6 9.5-6 9.5 6 9.5 6-3.4 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.7"/><path class="password-eye-slash" d="m4 4 16 16" hidden/></svg>';
+    button.addEventListener('click',()=>{const shown=input.type==='password';input.type=shown?'text':'password';button.setAttribute('aria-pressed',String(shown));button.setAttribute('aria-label',shown?'Hide password':'Show password');button.title=shown?'Hide password':'Show password';$('.password-eye-slash',button).toggleAttribute('hidden',!shown);});
+    wrap.append(button);
+  });
+}
+addPasswordVisibilityToggles();
+const themeModeSelect=$('#theme-mode');
+const themePreference=window.matchMedia?.('(prefers-color-scheme: dark)');
+function applyThemeMode(mode,persist=true){
+  if(!['system','light','dark'].includes(mode))mode='system';
+  const dark=mode==='dark'||(mode==='system'&&Boolean(themePreference?.matches));
+  const root=document.documentElement;root.dataset.themeMode=mode;root.dataset.effectiveTheme=dark?'dark':'light';
+  const color=document.querySelector('meta[name="theme-color"]');if(color)color.content=dark?'#101820':'#f6f7f9';
+  if(themeModeSelect&&themeModeSelect.value!==mode)themeModeSelect.value=mode;
+  if(persist){try{localStorage.setItem('stockroom-theme-mode',mode);}catch{/* Keep this selection for the current page even if storage is unavailable. */}}
+}
+if(themeModeSelect){themeModeSelect.value=document.documentElement.dataset.themeMode||'system';themeModeSelect.addEventListener('change',()=>applyThemeMode(themeModeSelect.value));}
+if(themePreference){const updateSystemTheme=()=>{if(document.documentElement.dataset.themeMode==='system')applyThemeMode('system',false);};if(themePreference.addEventListener)themePreference.addEventListener('change',updateSystemTheme);else themePreference.addListener(updateSystemTheme);}
+const db = window.stockroomOffline;
+const validProductToken = token => typeof token === 'string' && /^[0-9a-f]{32}$/i.test(token);
+const sameProduct = (product, token) => Boolean(product && validProductToken(token) && product.product_token === token);
+const catalogNeeded = 'Connect to the internet and update the product list before choosing this product.';
+const device = {online:false, trusted:false, storage:false, shell:false, queue:[], snapshot:null, productsReady:false, epoch:0, syncing:false, detail:'', retryAt:0, uncertain:[], verifiedCatalog:false};
+const accountOf = session => session?.authenticated && session.user?.id != null && session.user?.company_id != null ? `${session.user.company_id}:${session.user.id}` : null;
+const context = () => ({account:accountOf(state.session), epoch:device.epoch});
+const current = ctx => Boolean(ctx.account && ctx.account === accountOf(state.session) && ctx.epoch === device.epoch);
+const stale = () => new Error('The signed-in workspace changed. Please try again.');
+function requireCurrent(ctx) { if (!current(ctx)) throw stale(); }
+async function request(path, {method = 'GET', headers = {}, body, timeout = 12000} = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  const multipart = typeof FormData !== 'undefined' && body instanceof FormData;
+  try {
+    return await fetch(path, {method, headers:{...(body === undefined || multipart ? {} : {'Content-Type':'application/json'}), ...headers}, credentials:'same-origin', cache:'no-store', redirect:'error', signal:controller.signal, ...(body === undefined ? {} : {body:multipart ? body : JSON.stringify(body)})});
+  } catch {
+    const error = new Error('Couldn’t reach Stockroom. Check your connection and try again.'); error.transport = true; throw error;
+  } finally { clearTimeout(timer); }
+}
+async function responseData(response) { try { return await response.json(); } catch { return null; } }
+function readableError(message) {
+  if (message === 'Invalid reorder_level') return 'Enter a whole number for when stock should be marked as low.';
+  if (message === 'Invalid quantity') return 'Enter a valid number of items.';
+  if (message === 'Invalid price_cents') return 'Enter a valid selling price for each item.';
+  if (message === 'Invalid purchase_cost_cents') return 'Enter a valid purchase cost for each item.';
+  if (message === 'Missing or invalid product identity; reconcile this queued operation') return 'We cannot safely match this saved change to a product. Check it against the sales or stock history before removing it.';
+  if (message === 'Product identity changed or product unavailable; reconcile this queued operation') return 'The product was removed or replaced. Check this saved change before removing it.';
+  if (message === 'Request error') return 'The request could not be processed. Check your details and try again.';
+  if (message === 'Internal server error') return 'The server encountered an error. Try again, and contact your administrator if it continues.';
+  return message;
+}
+function httpError(response, data, path = '') {
+  const message = response.status === 404 && path.includes('/import')
+    ? `${readableError(data?.error) || 'Import route not found'} (${path})`
+    : readableError(data?.error) || `Request failed (HTTP ${response.status}). Please try again.`;
+  const error = new Error(message);
+  error.status = response.status;
+  return error;
+}
+async function onlineSession() {
+  const response = await request('/api/session');
+  const data = await responseData(response);
+  if (response.status === 401) return {authenticated:false};
+  if (!response.ok) throw httpError(response,data);
+  if (data?.authenticated !== false && (!accountOf(data) || typeof data.csrf_token !== 'string' || !data.csrf_token)) throw new Error('The server did not confirm a valid session.');
+  return data;
+}
+function syncHeaders(user) { return {'X-Sync-Company':String(user.company_id),'X-Sync-User':String(user.id)}; }
+async function verified(ctx) {
+  const session = await onlineSession();
+  requireCurrent(ctx);
+  if (accountOf(session) !== ctx.account) {
+    await lockWorkspace(ctx, 'Your session changed. Sign in online as the same user and company to send saved transactions.');
+    throw stale();
+  }
+  const roleChanged = state.session?.user.role !== session.user.role;
+  if (state.session?.csrf_token !== session.csrf_token || roleChanged) clearReport();
+  state.session = session;
+  if (roleChanged) updateWorkspace();
+  return session;
+}
+async function api(path, {method = 'GET', body, timeout = 12000} = {}) {
+  const authRequest = path === '/api/login' || path === '/api/register';
+  const ctx = context();
+  let headers = {};
+  if (authRequest) {
+    const session = await onlineSession();
+    if (accountOf(session)) headers['X-CSRF-Token'] = session.csrf_token;
+  } else {
+    if (!device.online) throw new Error('This action requires an online connection.');
+    const session = await verified(ctx);
+    headers = {...syncHeaders(session.user), 'X-CSRF-Token':session.csrf_token};
+  }
+  const response = await request(path,{method,headers,body,timeout});
+  const data = await responseData(response);
+  if (!authRequest) {
+    requireCurrent(ctx);
+    if (response.status === 401) await lockWorkspace(ctx, 'Your session ended. Sign in online as the same user and company to send saved transactions.');
+  }
+  if (!response.ok || !data) throw httpError(response,data,path);
+  return data;
+}
+function setBusy(button, busy, label) { if (!button) return; if (busy) { button.dataset.label = button.textContent; button.textContent = label || 'Please wait…'; button.disabled = true; } else { button.textContent = button.dataset.label || button.textContent; button.disabled = false; } }
+function showAuth(message = '') {
+  clearReport();
+  device.epoch++;
+  Object.assign(device,{online:false,trusted:false,queue:[],snapshot:null,productsReady:false,detail:'',retryAt:0,uncertain:[],verifiedCatalog:false});
+  Object.assign(state,{session:null,products:[],movements:[],sales:[],users:[],workspaces:[],subscription:null,paymentMethod:null,subscriptionRequired:true,planOptions:[],billingPeriod:'monthly',errors:{}});
+  editor = null; lastQueueMarkup = undefined;
+  $$('dialog[open]').forEach(d => d.close());
+  for (const id of ['metrics','attention','activity','products-list','sales-list','team-list','queued-sales','sale-items']) $('#'+id).replaceChildren();
+  for (const id of ['sale-form','product-form','adjust-form','set-cost-form','user-form']) $('#'+id).reset();
+  for (const id of ['user-name','user-initial','user-role','menu-profile-name','menu-profile-email','menu-profile-role','company-name','company-initial','adjust-product','set-cost-product','confirm-title','confirm-message','toast','sync-status','sync-detail','draft-status','sale-total']) $('#'+id).textContent = '';
+  $('#toast').hidden = true;
+  $('#sale-form').inert = false;
+  $('#product-search').value = '';
+  $('#product-filter').value = 'all';
+  $('#profile-menu').hidden=true;$('#profile-menu-trigger').setAttribute('aria-expanded','false');
+  $('#workspace').hidden = true; $('#auth').hidden = false; $('#loading').hidden = true;
+  $('#auth-status').textContent = message; $('#auth-status').hidden = !message;
+}
+async function lockWorkspace(ctx, message) {
+  if (!current(ctx)) return;
+  try { localStorage.setItem('stockroom-offline-disabled','1'); } catch { /* IDB still controls the hint */ }
+  showAuth(message);
+  try { await db.forget(ctx.account); } catch { $('#auth-status').textContent = `${message} Device storage could not be cleared; don’t use this browser offline on a shared device.`; }
+}
+function updateWorkspace() {
+  if (!state.session) return;
+  const u = state.session.user;
+  $('#company-name').textContent = u.company_name; $('#company-initial').textContent = (u.company_name || 'C').trim().charAt(0); $('#user-name').textContent = u.name; $('#user-initial').textContent = (u.name || 'U').trim().charAt(0); $('#user-role').textContent = cap(u.role);
+  const ownerOnline=device.online&&u.role==='owner';
+  const accountOwner=canManageBilling();
+  $('#business-nav').hidden = !ownerOnline;
+  $('#business-nav-label').hidden = !ownerOnline;
+  $('#billing-nav').hidden = !accountOwner;
+  $('#menu-profile-name').textContent=u.name||'';$('#menu-profile-email').textContent=u.email||'';$('#menu-profile-role').textContent=cap(u.role)+' access';
+  $('#manage-account-menu').hidden=!device.online;
+  renderAccountPage();
+  renderWorkspaces();
+  $('#reports-nav').hidden = !canReport();
+  if (!canReport()) { clearReport(); if (state.view === 'reports') navigate('overview'); }
+  $('#team-nav').hidden = !isOwner(); $$('.can-manage').forEach(el => el.hidden = !canManage()); $$('.can-sell').forEach(el => el.hidden = !canSell());
+  $('#csv-export').hidden = !device.online;
+  $('#logout').textContent = device.online ? 'Sign out' : 'Lock offline access';
+  $('#logout').title = device.online ? 'Sign out' : 'Lock offline access';
+  $('#logout').setAttribute('aria-label',$('#logout').title);
+  if (!device.online) for (const id of ['product-dialog','user-dialog']) $('#'+id).close();
+  if (state.view === 'team' && !isOwner()) navigate('overview');
+  if (['businesses','billing'].includes(state.view) && u.role !== 'owner') navigate('overview');
+  if (state.view === 'manage-account' && !device.online) navigate('overview');
+  renderAll();
+}
+function renderWorkspaces() {
+  if (!state.session) return;
+  const select=$('#workspace-switcher'), current=state.session.user.company_id;
+  select.replaceChildren(...state.workspaces.map(w => {const option=document.createElement('option'); option.value=String(w.id); option.textContent=w.name; option.selected=Number(w.id)===Number(current); return option;}));
+  select.hidden=state.workspaces.length<2 || !device.online;
+  $('#company-text').hidden=!select.hidden;
+  const list=$('#business-list');
+  const ownedCount=state.workspaces.filter(w=>w.role==='owner').length;
+  $('#business-count').textContent=`${ownedCount} owned`;
+  if (list) list.innerHTML=state.workspaces.length ? `<div class="business-list">${state.workspaces.map(w=>`<div class="business-row-wrap"><button class="business-row ${Number(w.id)===Number(current)?'current':''}" type="button" data-switch-business="${esc(w.id)}"><span class="business-initial">${esc((w.name||'B').trim().charAt(0))}</span><span class="business-label"><strong>${esc(w.name)}</strong><small>${cap(w.role)} &middot; Separate workspace</small></span>${Number(w.id)===Number(current)?'<span class="badge">Open</span>':'<span class="business-open">Open</span>'}</button>${w.role==='owner'&&ownedCount>1?`<button class="business-delete" type="button" data-delete-business="${esc(w.id)}" data-business-name="${esc(w.name)}" aria-label="Delete ${esc(w.name)} permanently">Delete</button>`:''}</div>`).join('')}</div>` : '<div class="empty"><strong>Sign in online to load your businesses.</strong></div>';
+  renderPlanOptions();
+}
+function renderPlanOptions() {
+  const output=$('#subscription-status');
+  if (!output || !state.session) return;
+  const current=state.subscription || {plan:'standard',status:'active'};
+  const owned=state.workspaces.filter(w=>w.role==='owner').length;
+  const active=Boolean(current.billing_interval&&['active','non_renewing'].includes(current.billing_status||current.status));
+  const trial=Boolean(current.trial_active);
+  const currentName=trial?'Standard trial':active?({basic:'Basic',standard:'Standard',premium:'Premium'}[current.plan]||'No paid plan'):'No paid plan';
+  const statusLabel=trial?`${current.trial_days_remaining} days left in 3-month trial`:current.billing_status==='non_renewing'?'Renewal off - access until period end':current.billing_status==='past_due'?'Payment needs attention':active?`Active - ${current.billing_interval==='annually'?'annual':'monthly'}`:(current.billing_status==='cancelled'?'No active subscription':state.subscriptionRequired?'Subscription required':'Development access');
+  const expiry=trial&&current.trial_ends_at?`Trial ends ${new Date(current.trial_ends_at).toLocaleDateString()}`:active&&current.next_payment_date?`${current.billing_status==='non_renewing'?'Access through':'Next charge'} ${new Date(current.next_payment_date).toLocaleDateString()}`:'';
+  const capacity=trial?'Standard trial: up to 5 businesses':current.plan==='premium'?'Unlimited businesses':current.plan==='basic'?'1 business':'Standard covers 2-5 businesses';
+  const capacityMax=current.plan==='premium'?'Unlimited':current.plan==='basic'?'1':'5';
+  const progress=capacityMax==='Unlimited'?100:Math.min(100,Math.round(owned/Number(capacityMax)*100));
+  const renewal=active?(current.auto_renew===true?'On':current.auto_renew===false?'Off':'Unavailable'):'Off';
+  const renewalHelp=trial?'Your trial will not charge automatically.':active?(current.auto_renew===true?'Your paid plan is set to renew. Use the switch to manage this in Paystack.':current.auto_renew===false?'No future charge is scheduled; access lasts to period end.':'Connect Paystack to check renewal status.'):'Choose a paid plan to enable recurring billing.';
+  output.innerHTML=`<div class="subscription-hero-main"><div class="subscription-main-copy"><div class="subscription-plan-line"><div class="current-plan-mark">${current.plan==='premium'?'P':current.plan==='basic'?'B':'S'}</div><div class="current-plan-copy"><span>YOUR SUBSCRIPTION</span><strong>${esc(currentName)}</strong><small>${esc(statusLabel)}${expiry?' · '+esc(expiry):''}</small></div></div><div class="subscription-usage"><div class="subscription-usage-copy"><span>Business workspaces</span><strong>${owned} of ${capacityMax==='Unlimited'?'unlimited':capacityMax}</strong></div><div class="subscription-progress" role="progressbar" aria-label="Business workspaces used" aria-valuemin="0" aria-valuemax="${capacityMax==='Unlimited'?owned||1:Number(capacityMax)}" aria-valuenow="${owned}"><span style="width:${progress}%"></span></div></div></div><div class="renewal-control"><div class="renewal-control-copy"><span>Auto-renewal</span><strong class="renewal-state ${renewal==='On'?'is-on':''}">${renewal}</strong></div><button class="renewal-switch" type="button" role="switch" aria-checked="${current.auto_renew===true}" aria-label="Open Paystack to manage auto-renewal" data-manage-renewal ${!current.has_subscription?'disabled':''}><span></span></button><small>${esc(renewalHelp)}</small></div></div>`;
+  renderPaymentMethod(active,trial,current);
+  const configuredPlans=state.planOptions.length===6&&state.planOptions.every(x=>x.available);
+  const devBanner=$('#billing-dev-banner');
+  if(devBanner)devBanner.hidden=state.subscriptionRequired||configuredPlans;
+  const period=state.billingPeriod;
+  const unit=period==='annually'?'per year':'per month';
+  const message=$('#billing-note');
+  if(message)message.textContent=active?'To change plans or billing periods, cancel the current subscription in Paystack first.':'';
+  $$('[data-price-unit]').forEach(el=>el.textContent=unit);
+  for(const tier of ['basic','standard','premium']){
+    const option=state.planOptions.find(x=>x.plan===tier&&x.interval===period);
+    const other=state.planOptions.find(x=>x.plan===tier&&x.interval===(period==='annually'?'monthly':'annually'));
+    const price=$(`[data-price="${tier}"]`),button=$(`[data-plan="${tier}"]`),card=$(`[data-plan-card="${tier}"]`);
+    const configured=Boolean(option?.amount!=null&&option.currency);
+    if(configured){const fmt=new Intl.NumberFormat(undefined,{style:'currency',currency:option.currency});price.textContent=fmt.format(option.amount/(10**fmt.resolvedOptions().maximumFractionDigits));}
+    else price.textContent='Not configured';
+    price.classList.toggle('price-unavailable',!configured);
+    const priceUnit=price.parentElement?.querySelector('[data-price-unit]');if(priceUnit)priceUnit.hidden=!configured;
+    const isCurrent=active&&current.plan===tier&&current.billing_interval===period;
+    const isTrialTier=trial&&tier==='standard';
+    const savings=$(`[data-savings="${tier}"]`);
+    if(savings){const monthly=period==='annually'?other:option,annual=period==='annually'?option:other;const m=Number(monthly?.amount),a=Number(annual?.amount);const percent=m>0&&a>0?Math.round((1-a/(m*12))*100):0;savings.hidden=period!=='annually'||percent<=0;savings.textContent=percent>0?`Save ${percent}% with annual billing`:'';}
+    const matchesBusinessCount=tier==='basic'?owned===1:tier==='standard'?owned>=2&&owned<=5:true;
+    if(card){card.classList.toggle('is-current',isCurrent||isTrialTier);card.classList.toggle('is-trial',isTrialTier);}
+    const label={basic:'Basic',standard:'Standard',premium:'Premium'}[tier];
+    if(button){button.dataset.interval=period;button.disabled=!option?.available||active||isTrialTier||!matchesBusinessCount;button.textContent=isCurrent?'Current plan':isTrialTier?'Trial active':!matchesBusinessCount?'Change business count':active?'Current subscription active':option?.available?`${current.plan==='standard'&&tier==='premium'?'Upgrade to':'Choose'} ${label}`:'Plan unavailable';}
+  }
+}
+function renderPaymentMethod(active,trial,current){
+  const box=$('#payment-method-content');if(!box)return;
+  const card=state.paymentMethod;
+  if(card?.unavailable){box.innerHTML='<div class="payment-empty"><span class="payment-card-icon" aria-hidden="true">?</span><div><strong>Card details unavailable</strong><small>Reconnect Paystack to refresh the saved payment method.</small></div></div>';return;}
+  if(!card){box.innerHTML=`<div class="payment-empty"><span class="payment-card-icon" aria-hidden="true">▱</span><div><strong>No saved card available</strong><small>${trial?'You can add one securely when you choose a paid plan.':'A card will appear here after Paystack confirms it.'}</small></div></div>${active&&current.has_subscription?'<button class="button secondary" type="button" data-replace-card>Replace card</button>':''}`;return;}
+  const expiry=card.exp_month&&card.exp_year?`${String(card.exp_month).padStart(2,'0')}/${String(card.exp_year).slice(-2)}`:'Expiry unavailable';
+  box.innerHTML=`<div class="saved-card"><span class="payment-card-icon" aria-hidden="true">▰</span><div class="saved-card-copy"><strong>${esc(card.brand)} ending in ${esc(card.last4||'••••')}</strong><small>Expires ${esc(expiry)}</small></div><div class="payment-actions">${current.has_subscription?'<button class="button secondary" type="button" data-replace-card>Replace card</button>':''}<button class="button danger-outline" type="button" data-unlink-card ${active?'disabled':''}>Unlink card</button></div></div>${active?'<p class="payment-dependency-note">This card is linked to your active subscription. Turn off renewal and wait until the paid period ends before unlinking.</p>':''}`;
+}
+function renderAccountPage(){
+  if(!state.session)return;
+  const u=state.session.user,form=$('#account-form');
+  if(form&&form.dataset.accountId!==String(u.id)){form.dataset.accountId=String(u.id);form.elements.name.value=u.name||'';form.elements.email.value=u.email||'';form.elements.current_password.value='';form.elements.new_password.value='';}
+  const list=$('#account-business-access');
+  if(list){const items=state.workspaces.length?state.workspaces:[{id:u.company_id,name:u.company_name,role:u.role}];list.innerHTML=items.map(w=>`<div class="account-access-row"><span><strong>${esc(w.name)}</strong><small>${cap(w.role)} access</small></span><span class="access-indicator">${Number(w.id)===Number(u.company_id)?'Current':'Available'}</span></div>`).join('');}
+  const manage=$('#account-manage-businesses');if(manage)manage.hidden=u.role!=='owner';
+}
+
+async function showWorkspace(session, online) {
+  clearReport();
+  state.session = session; device.online = online; device.epoch++;
+  const ctx = context();
+  $('#auth').hidden = true; $('#workspace').hidden = true; $('#loading').hidden = false;
+  try {
+    await db.open(); requireCurrent(ctx); device.storage = true;
+    const hint = await db.hint(); requireCurrent(ctx);
+    let allowed = true;
+    try { allowed = localStorage.getItem('stockroom-offline-disabled') !== '1'; } catch { /* IDB still controls the hint */ }
+    device.trusted = allowed && db.scope(session.user) === (hint && db.scope(hint));
+    if (hint && !device.trusted && online) { await db.forget(db.scope(hint)); requireCurrent(ctx); }
+    if (device.trusted) {
+      device.snapshot = await db.catalog(ctx.account); requireCurrent(ctx);
+      if (device.snapshot) {state.products = device.snapshot.products; device.uncertain = device.snapshot.uncertain || []; device.productsReady = true;}
+    }
+    await updateQueue(ctx);
+    if (online) {
+      try { const result=await api('/api/workspaces'); state.workspaces=result.workspaces||[]; state.subscription=result.plan||null; state.subscriptionRequired=result.subscription_required!==false; requireCurrent(ctx); }
+      catch { state.workspaces=[{id:session.user.company_id,name:session.user.company_name,role:session.user.role}]; }
+      if(canManageBilling()) {
+        try { const result=await api('/api/billing/plans'); state.subscription=result.current||state.subscription; state.paymentMethod=result.payment_method||null; state.planOptions=result.options||[]; }
+        catch { state.planOptions=[]; }
+      }
+    } else state.workspaces=[{id:session.user.company_id,name:session.user.company_name,role:session.user.role}];
+  } catch { if (!current(ctx)) return; device.storage = false; }
+  if (!current(ctx)) return;
+  if (!online && !device.trusted) return showAuth('Connect to sign in. Offline access is not enabled for this device.');
+  if (!device.productsReady) state.errors.products = online ? 'Waiting for the product list.' : 'No product list is saved. Go online to download it.';
+  if (!online) markOffline();
+  $('#loading').hidden = true; $('#workspace').hidden = false;
+  navigate(location.hash.slice(1) || 'overview'); updateWorkspace();
+  if (online) {
+    const needsPlan = state.session?.user.subscription_status !== 'active';
+    if (needsPlan) { const view=state.session?.user.role==='owner'?'billing':'subscription-required'; location.hash=view; navigate(view); }
+    if (!needsPlan) { await refresh(['products','movements','sales',...(isOwner()?['users']:[])]); void syncSales(); }
+    void handleBillingReturn();
+  }
+}
+async function handleBillingReturn() {
+  const params=new URLSearchParams(location.search), reference=params.get('reference');
+  if(params.get('billing')!=='verify'||!reference||!state.session)return;
+  try {
+    await api('/api/billing/verify',{method:'POST',body:{reference}});
+    const [workspaces,plans]=await Promise.all([api('/api/workspaces'),api('/api/billing/plans')]);
+    state.workspaces=workspaces.workspaces||[];state.subscription=plans.current||null;state.paymentMethod=plans.payment_method||null;state.subscriptionRequired=workspaces.subscription_required!==false;state.planOptions=plans.options||[];renderPlanOptions();
+    history.replaceState(history.state,'',location.pathname+location.hash);
+    location.hash='billing';navigate('billing');renderWorkspaces();notify('Subscription confirmed.');
+  } catch(error) { notify(error.message||'Payment could not be confirmed.'); }
+}
+function navigate(view) { if(view==='pricing')view='billing'; $('#profile-menu').hidden=true;$('#profile-menu-trigger').setAttribute('aria-expanded','false'); if (!['overview','products','sales','team','reports','manage-account','businesses','billing','subscription-required'].includes(view) || (view === 'team' && !isOwner()) || (view === 'reports' && !canReport()) || (view === 'businesses' && state.session?.user.role!=='owner') || (view === 'billing' && !canManageBilling()) || (view === 'manage-account' && !device.online)) view = 'overview'; if (state.view === 'reports' && view !== 'reports') clearReport(); state.view = view; $$('.view').forEach(el => el.hidden = el.id !== `view-${view}`); $$('.nav-link').forEach(el => { const active = el.dataset.view === view; el.classList.toggle('active', active); if (active) el.setAttribute('aria-current','page'); else el.removeAttribute('aria-current'); }); $('#breadcrumb').textContent = view==='manage-account'?'Manage account':cap(view); renderReportControls(); }
+window.addEventListener('hashchange', () => { if (state.session) navigate(location.hash.slice(1)); });
+document.addEventListener('click', event => { const button = event.target.closest('[data-go]'); if (!button) return; location.hash = button.dataset.go; navigate(button.dataset.go); });
+$('#workspace-switcher').addEventListener('change',async event=>{
+  const target=Number(event.currentTarget.value);if(!Number.isSafeInteger(target)||target===state.session?.user.company_id)return;
+  event.currentTarget.disabled=true;
+  try {const session=await api('/api/workspaces/switch',{method:'POST',body:{company_id:target}});signal('account');location.hash='overview';await showWorkspace(session,true);}
+  catch(error){notify(error.message||'Could not switch business.');renderWorkspaces();}
+  finally {event.currentTarget.disabled=false;}
+});
+$('#business-list').addEventListener('click',async event=>{
+  const remove=event.target.closest('[data-delete-business]');
+  if(remove){businessToDelete={id:Number(remove.dataset.deleteBusiness),name:remove.dataset.businessName};const form=$('#business-delete-form');form.reset();$('#business-delete-name').textContent=businessToDelete.name;$('#business-delete-input').value='';$('#business-delete-submit').disabled=true;formError(form);openDialog('business-delete-dialog');return;}
+  const button=event.target.closest('[data-switch-business]');if(!button||Number(button.dataset.switchBusiness)===state.session?.user.company_id)return;
+  try {const session=await api('/api/workspaces/switch',{method:'POST',body:{company_id:Number(button.dataset.switchBusiness)}});signal('account');location.hash='overview';await showWorkspace(session,true);}
+  catch(error){notify(error.message||'Could not switch business.');}
+});
+const updateDeleteBusinessButton=()=>{const form=$('#business-delete-form');$('#business-delete-submit').disabled=!(businessToDelete&&form.elements.confirm_delete.checked&&form.elements.confirmation.value===businessToDelete.name);};
+$('#business-delete-form').elements.confirmation.addEventListener('input',updateDeleteBusinessButton);
+$('#business-delete-form').elements.confirm_delete.addEventListener('change',updateDeleteBusinessButton);
+$('#business-delete-form').addEventListener('submit',async event=>{
+  event.preventDefault();const form=event.currentTarget;if(!businessToDelete||!form.reportValidity())return;
+  const submit=$('#business-delete-submit');setBusy(submit,true,'Deleting...');formError(form);
+  try{const session=await api(`/api/workspaces/${businessToDelete.id}`,{method:'DELETE',body:{confirmation:form.elements.confirmation.value,confirm_delete:form.elements.confirm_delete.checked}});$('#business-delete-dialog').close();const removedName=businessToDelete.name;businessToDelete=null;signal('account');location.hash='overview';await showWorkspace(session,true);location.hash='businesses';navigate('businesses');notify(`${removedName} and its business data were deleted.`);}
+  catch(error){formError(form,error.message||'Could not delete this business.');}
+  finally{setBusy(submit,false);updateDeleteBusinessButton();}
+});
+$('#add-business').addEventListener('click',()=>{if(!state.session||state.session.user.role!=='owner')return;const owned=state.workspaces.filter(w=>w.role==='owner').length;const paid=Boolean(state.subscription?.billing_interval&&state.subscription?.status==='active');const trial=Boolean(state.subscription?.trial_active);const hasPlanAccess=paid||trial;const enforced=state.subscriptionRequired;if(enforced&&hasPlanAccess&&state.subscription?.plan==='basic'&&owned>=1){const note=$('#billing-note');note.textContent='Basic includes one business. Choose Standard to add up to five.';location.hash='billing';navigate('billing');return;}if(enforced&&hasPlanAccess&&state.subscription?.plan==='standard'&&owned>=5){const note=$('#billing-note');note.textContent='Standard includes two to five businesses. Choose Premium for unlimited businesses.';location.hash='billing';navigate('billing');return;}if(enforced&&!hasPlanAccess){const note=$('#billing-note');note.textContent='Choose Basic, Standard or Premium to add a business.';location.hash='billing';navigate('billing');return;}$('#billing-note').textContent='';$('#business-form').reset();openDialog('business-dialog');});
+$('#business-form').addEventListener('submit',async event=>{
+  event.preventDefault();const form=event.currentTarget;if(!form.reportValidity())return;
+  const button=$('button[type=submit]',form);setBusy(button,true);formError(form);
+  try {const session=await api('/api/workspaces',{method:'POST',body:{name:form.elements.name.value.trim()}});$('#business-dialog').close();signal('account');location.hash='overview';await showWorkspace(session,true);notify('Business workspace created.');}
+  catch(error){formError(form,error.message||'Could not create this business.');}
+  finally{setBusy(button,false);}
+});
+$$('[data-billing-period]').forEach(button=>button.addEventListener('click',()=>{state.billingPeriod=button.dataset.billingPeriod;$$('[data-billing-period]').forEach(tab=>{const selected=tab===button;tab.classList.toggle('active',selected);tab.setAttribute('aria-pressed',String(selected));});renderPlanOptions();}));
+document.addEventListener('click',async event=>{
+  const manage=event.target.closest('[data-manage-renewal]');
+  if(manage&&!manage.disabled){manage.disabled=true;try{const result=await api('/api/billing/manage-link',{method:'POST',body:{}});location.assign(result.url);}catch(error){notify(error.message||'Could not open Paystack subscription management.');manage.disabled=false;}}
+  const replace=event.target.closest('[data-replace-card]');
+  if(replace&&!replace.disabled){setBusy(replace,true,'Sending…');try{await api('/api/billing/payment-method/replace',{method:'POST',body:{}});notify('Paystack sent a secure card update link to your account email.');}catch(error){notify(error.message||'Could not request a card update.');}finally{setBusy(replace,false);}}
+  const unlink=event.target.closest('[data-unlink-card]');
+  if(unlink&&!unlink.disabled)confirmAction('Unlink saved card?','This removes the reusable card from Paystack. It cannot be removed while an active subscription depends on it.',async()=>{await api('/api/billing/payment-method/unlink',{method:'POST',body:{confirm_unlink:true}});state.paymentMethod=null;const result=await api('/api/billing/plans');state.subscription=result.current||state.subscription;state.paymentMethod=result.payment_method||null;state.planOptions=result.options||[];renderPlanOptions();notify('Saved card unlinked.');},'Unlink card');
+});
+$('#account-manage-businesses').addEventListener('click',()=>{location.hash='businesses';navigate('businesses');});
+$('#profile-menu-trigger').addEventListener('click',()=>{const menu=$('#profile-menu'),open=menu.hidden;menu.hidden=!open;$('#profile-menu-trigger').setAttribute('aria-expanded',String(open));});
+$('#manage-account-menu').addEventListener('click',()=>{location.hash='manage-account';navigate('manage-account');});
+document.addEventListener('pointerdown',event=>{if(!event.target.closest('.profile-menu-container')){$('#profile-menu').hidden=true;$('#profile-menu-trigger').setAttribute('aria-expanded','false');}});
+document.addEventListener('keydown',event=>{if(event.key==='Escape'){$('#profile-menu').hidden=true;$('#profile-menu-trigger').setAttribute('aria-expanded','false');}});
+$('#account-form').addEventListener('submit',async event=>{
+  event.preventDefault();const form=event.currentTarget;if(!form.reportValidity())return;
+  const body={name:form.elements.name.value.trim(),email:form.elements.email.value.trim(),current_password:form.elements.current_password.value,new_password:form.elements.new_password.value};
+  const button=$('button[type=submit]',form);setBusy(button,true,'Saving...');formError(form);
+  try{const session=await api('/api/account',{method:'PUT',body});state.session=session;form.dataset.accountId=String(session.user.id);form.elements.name.value=session.user.name;form.elements.email.value=session.user.email;updateWorkspace();form.elements.current_password.value='';form.elements.new_password.value='';notify('Account details updated.');}
+  catch(error){formError(form,error.message||'Could not update account details.');}
+  finally{setBusy(button,false);}
+});
+$$('[data-plan]').forEach(button=>button.addEventListener('click',async event=>{
+  const b=event.currentTarget;if(b.disabled||!state.session)return;
+  setBusy(b,true,'Opening Paystack…');
+  try {const result=await api('/api/billing/checkout',{method:'POST',body:{plan:b.dataset.plan,interval:b.dataset.interval}});location.assign(result.authorization_url);}
+  catch(error){notify(error.message||'Could not start checkout.');setBusy(b,false);}
+}));
+$$('.auth-tab').forEach(tab => tab.addEventListener('click', () => { const register = tab.dataset.auth === 'register'; $$('.auth-tab').forEach(t => { const on = t === tab; t.classList.toggle('active', on); t.setAttribute('aria-pressed', String(on)); }); $('#register-fields').hidden = !register; const form = $('#auth-form'); form.elements.company.required = register; form.elements.name.required = register; form.elements.password.minLength = register ? 6 : 0; form.elements.password.autocomplete = register ? 'new-password' : 'current-password'; $('#password-hint').hidden = !register; $('#auth-title').textContent = register ? 'Create your workspace' : 'Welcome back'; $('#auth-subtitle').textContent = register ? 'Start with a 3-month Standard trial for your account.' : 'Sign in to your company workspace.'; $('button[type=submit]',form).innerHTML = register ? 'Create workspace <span>↗</span>' : 'Sign in <span>↗</span>'; formError(form); }));
+$('#auth-form').addEventListener('submit', async event => { event.preventDefault(); const form = event.currentTarget; if (!form.reportValidity()) return; const register = $('.auth-tab.active').dataset.auth === 'register'; const body = {email:form.elements.email.value.trim(),password:form.elements.password.value}; if (register) { body.company = form.elements.company.value.trim(); body.name = form.elements.name.value.trim(); if (!body.company || !body.name) return formError(form,'Please complete all required fields.'); } const button = $('button[type=submit]',form); formError(form); setBusy(button,true); try { const session = await api(register ? '/api/register' : '/api/login',{method:'POST',body}); const confirmed = await onlineSession(); if (!accountOf(session) || accountOf(confirmed) !== accountOf(session) || confirmed.csrf_token !== session.csrf_token) throw stale(); form.reset(); signal('account'); await showWorkspace(confirmed,true); } catch (error) { formError(form,error.message); } finally { setBusy(button,false); } });
+$('#logout').addEventListener('click', async () => {
+  if (!device.online) {
+    if (!window.confirm('Lock this workspace on this browser and clear its saved product list? The server can’t sign you out while offline. Reconnect and sign out before sharing this browser. Unsent transactions and drafts will stay on this device.')) return;
+    await lockWorkspace(context(),'Offline access was locked. To sign out on the server, reconnect, sign in, then select Sign out. Drafts and unsent transactions were retained.');
+    signal('account');
+    return;
+  }
+  if (!window.confirm('Sign out and remove offline access and the saved product list from this browser? Unsent transactions and any draft stay here and can only be opened after signing back in as the same user and company. Do not use a shared browser profile for sensitive sales.')) return;
+  const button = $('#logout'); const ctx = context(); button.disabled = true;
+  try {
+    await api('/api/logout',{method:'POST'}); requireCurrent(ctx);
+    try { localStorage.setItem('stockroom-offline-disabled','1'); } catch { /* IDB still controls the hint */ }
+    showAuth('Signed out. Saved transactions and drafts were not deleted.');
+    try { await db.forget(ctx.account); }
+    catch { $('#auth-status').textContent = 'Signed out on the server, but offline data could not be cleared. Do not leave a shared browser with this site data accessible.'; }
+    signal('account');
+  } catch (error) { notify(error.message); } finally { button.disabled = false; }
+});
+function failed(key) { return `<div class="empty"><strong>Couldn’t load this information.</strong>${esc(state.errors[key])}<br><button class="text-button" data-retry="${esc(key)}">Try again ↻</button></div>`; }
+async function refresh(keys) {
+  const ctx = context();
+  if (!current(ctx)) return;
+  if (!device.online) return checkConnection();
+  if (keys.includes('products')) device.verifiedCatalog = false;
+  try {
+    const before = await verified(ctx);
+    const revision = device.storage && keys.includes('products') ? await db.revision(ctx.account) : null;
+    const results = await Promise.all(keys.map(async key => {
+      try {
+        const response = await request('/api/' + key,{headers:syncHeaders(before.user)});
+        const value = await responseData(response);
+        if (!response.ok || !Array.isArray(value)) throw httpError(response,value);
+        return {key,value};
+      } catch (error) { return {key,error}; }
+    }));
+    const after = await verified(ctx);
+    if (before.csrf_token !== after.csrf_token) return; // Don't display/store a response across a cookie change.
+    for (const {key,value,error} of results) {
+      if (error) {
+        if (key === 'products' && device.productsReady) device.detail = 'Could not refresh stock. Showing the last loaded product list.';
+        else state.errors[key] = error.message;
+        continue;
+      }
+      if (key === 'products' && device.storage) {
+        try {
+          const saved = await db.cacheProducts(ctx.account,value,revision);
+          if (!saved) { device.detail = 'Stock changed during refresh; checking again.'; continue; }
+          if (device.trusted) device.snapshot = saved;
+          device.uncertain = [];
+        } catch { device.detail = 'The latest product list could not be saved safely for offline use.'; continue; }
+      }
+      state[key] = value; delete state.errors[key];
+      if (key === 'products') { device.productsReady = true; device.verifiedCatalog = true; refreshSaleCatalog(); }
+      if (!current(ctx)) return;
+    }
+    updateWorkspace();
+  } catch (error) { if (current(ctx)) connectionError(error); }
+}
+// Uncertain requests may already be reflected in a freshly fetched snapshot.
+// Never add them a second time: hide their affected quantities until reconciled.
+function estimatedProducts() {
+  const changes = new Map(), unknown = new Set((device.uncertain || []).map(String));
+  for (const entry of device.queue) {
+    const lines = entry.type === 'restock' ? [{product_id:entry.product_id, product_token:entry.body.product_token, delta:entry.body.delta}] : (entry.body.items || []).map(i => ({product_id:i.product_id, product_token:i.product_token, delta:-i.quantity}));
+    for (const line of lines) {
+      const key = String(line.product_id);
+      const product = findById(state.products,line.product_id);
+      if (entry.attempted || !sameProduct(product,line.product_token)) unknown.add(key);
+      else changes.set(key,(changes.get(key) || 0) + Number(line.delta));
+    }
+  }
+  return state.products.map(p => ({...p, quantity:unknown.has(String(p.id)) ? null : Number(p.quantity) + (changes.get(String(p.id)) || 0)}));
+}
+function status(p) { return p.quantity === null ? ['Check saved changes','unknown'] : p.quantity <= 0 ? ['Out of stock','out'] : p.quantity <= p.reorder_level ? ['Low stock','low'] : ['In stock','']; }
+function badge(p) { const [label, cls] = status(p); return `<span class="badge ${cls}">${label}</span>`; }
+function productTable(products, actions = false) {
+  if (!products.length) return '<div class="empty"><strong>No products to show.</strong>Products will appear here when they are added.</div>';
+  const actionColumn = actions && (canManage() || canRestock());
+  return `<div class="table-wrap"><table><thead><tr><th>Product</th><th>Category</th><th class="numeric">Sell price</th><th class="numeric">Wholesale price</th><th class="numeric">Cost Price</th><th class="numeric">Est. stock</th><th>Status</th>${actionColumn ? '<th><span class="sr-only">Actions</span></th>' : ''}</tr></thead><tbody>${products.map(p => {
+    const wholesale = p.effective_wholesale_price_cents ?? p.calculated_wholesale_price_cents;
+    const missingSell = p.price_cents == null;
+    const belowCost = !missingSell && p.cost_price_cents != null && p.cost_price_cents > p.price_cents;
+    return `<tr><td data-label="Product"><span class="product-name">${esc(p.name)}</span><span class="subline">${esc(p.sku)}</span></td><td data-label="Category">${p.category ? esc(p.category) : '&mdash;'}</td><td class="numeric" data-label="Sell price">${costMoney(p.price_cents)}${missingSell ? '<span class="data-flag missing-price">Missing price</span>' : ''}${belowCost ? '<span class="data-flag margin-warning">Below cost</span>' : ''}</td><td class="numeric" data-label="Wholesale price">${costMoney(wholesale)}</td><td class="numeric" data-label="Cost Price" title="Saved cost price per item; remains when stock is zero">${costMoney(p.cost_price_cents)}</td><td class="numeric" data-label="Est. stock">${p.quantity === null ? 'Unknown' : number(p.quantity)}</td><td data-label="Status">${badge(p)}</td>${actionColumn ? `<td data-label="Actions"><div class="row-actions">${canManage() ? `<button data-action="edit-product" data-id="${esc(p.id)}">Edit</button>` : ''}${canRestock() && !device.online ? `<button data-action="adjust" data-id="${esc(p.id)}">Restock</button>` : ''}${canManage() ? `<details class="row-more-actions"><summary aria-label="More product actions">More</summary><button class="destructive" data-action="delete-product" data-id="${esc(p.id)}">Delete product</button></details>` : ''}</div></td>` : ''}</tr>`;
+  }).join('')}</tbody></table></div>`;
+}
+function renderOverview() {
+  const p = estimatedProducts();
+  if (state.errors.products) { $('#metrics').innerHTML = failed('products'); $('#attention').innerHTML = failed('products'); }
+  else {
+    const low = p.filter(x => x.quantity !== null && x.quantity <= x.reorder_level);
+    const unknown = p.some(x => x.quantity === null);
+    const valueUnknown = p.some(x => x.quantity > 0 && x.price_cents == null);
+    const units = p.reduce((sum,x) => sum + Number(x.quantity),0);
+    const valueUnavailable = unknown || valueUnknown;
+    const metrics = [
+      ['Products',number(p.length),'In this workspace','&#9633;',false],
+      ['Est. items',unknown ? 'Unknown' : number(units),'Current estimate','&#35;',false],
+      ['Low stock',unknown ? 'Unknown' : number(low.length),'At alert level','&#9888;',false],
+      ['Est. value',valueUnavailable ? 'Unknown' : money(p.reduce((sum,x) => sum + Number(x.quantity)*Number(x.price_cents),0)),'At selling price','&#8358;',valueUnknown]
+    ];
+    $('#metrics').innerHTML = metrics.map(m => `<div class="metric"><div class="metric-top">${m[0]}<span class="metric-icon">${m[3]}</span></div><div class="metric-value">${m[1]}</div><div class="metric-caption"><span>${m[2]}</span>${m[4] ? '<button type="button" class="metric-link" data-go="products">Set prices</button>' : ''}</div></div>`).join('');
+    const nearest = [...low].sort((a,b) => Math.abs(a.quantity-a.reorder_level)-Math.abs(b.quantity-b.reorder_level)).slice(0,3);
+    const attentionClear = unknown ? '<div class="attention-clear is-warning"><span aria-hidden="true">&#9888;</span><div><strong>Stock levels need a sync</strong><small>Some product quantities are unavailable.</small></div></div>' : p.length ? '<div class="attention-clear"><span aria-hidden="true">&#10003;</span><div><strong>Stock levels look good</strong><small>No products are at their low-stock alert level.</small></div></div>' : '<div class="attention-clear is-empty"><span aria-hidden="true">&#43;</span><div><strong>No products yet</strong><small>Add products to start tracking stock.</small></div><button type="button" class="metric-link" data-go="products">View products</button></div>';
+    $('#attention').innerHTML = nearest.length ? productTable(nearest) : attentionClear;
+  }
+  if (state.errors.movements) $('#activity').innerHTML = failed('movements');
+  else if (!state.movements.length) $('#activity').innerHTML = '<div class="empty"><strong>No activity yet.</strong>Stock changes and sales will appear here.</div>';
+  else $('#activity').innerHTML = `<div class="table-wrap"><table><thead><tr><th>Product</th><th>Reason</th><th class="numeric">Change</th><th class="numeric">After</th><th>Date</th></tr></thead><tbody>${state.movements.slice(0,8).map(m => `<tr><td><span class="product-name">${esc(m.name)}</span><span class="subline">${esc(m.sku)}</span></td><td>${esc(m.reason)}</td><td class="numeric">${m.delta > 0 ? '+' : ''}${number(m.delta)}</td><td class="numeric">${number(m.quantity_after)}</td><td>${esc(compactDate(m.created_at))}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function renderProducts() {
+  $('#product-count').textContent = number(state.products.length);
+  $('#delete-all-products').hidden = !isOwner();
+  $('#products-danger-zone').hidden = !isOwner();
+  $('#delete-all-products').disabled = state.products.length === 0 || Boolean(state.errors.products);
+  if (state.errors.products) return void ($('#products-list').innerHTML = failed('products'));
+  const query = $('#product-search').value.trim().toLowerCase();
+  const filter = $('#product-filter').value;
+  const list = estimatedProducts().filter(p => {
+    const matchesSearch = [p.name,p.sku,p.category].some(x => String(x || '').toLowerCase().includes(query));
+    const wholesale = p.effective_wholesale_price_cents ?? p.calculated_wholesale_price_cents;
+    const matchesFilter = filter === 'missing-sell' ? p.price_cents == null : filter === 'missing-wholesale' ? wholesale == null : filter === 'below-cost' ? p.price_cents != null && p.cost_price_cents != null && p.cost_price_cents > p.price_cents : true;
+    return matchesSearch && matchesFilter;
+  });
+  $('#products-list').innerHTML = !list.length && (query || filter !== 'all') ? '<div class="empty"><strong>No matching products.</strong>Adjust the search or price filter.</div>' : productTable(list,true);
+}
+function renderSales() {
+  if (state.errors.sales) return void ($('#sales-list').innerHTML = failed('sales'));
+  $('#sales-list').innerHTML = state.sales.length ? state.sales.map(s => `<article class="sale-card"><div class="sale-card-head"><div class="sale-heading-main"><div class="sale-heading-meta"><strong>Sale #${esc(s.id)}</strong><span class="badge sale-date">${esc(date(s.created_at))}</span></div><span class="subline">Recorded by ${esc(s.created_by)}</span></div><strong class="sale-total-amount">${money(s.total_cents)}</strong></div><ul class="sale-items">${(s.items || []).map(i => `<li><div class="sale-line-product"><strong>${number(i.quantity)} &times; ${esc(i.name)}</strong>${i.sku ? `<span>SKU: ${esc(i.sku)}</span>` : ''}</div><div class="sale-line-financial"><span><small>Cost</small><strong>${costMoney(i.cost_total_cents)}</strong></span><span><small>Profit</small><strong>${profitMoney(i.gross_profit_cents)}</strong></span></div></li>`).join('')}</ul></article>`).join('') : '<div class="empty"><strong>No sales yet.</strong>Sales will appear here.</div>';
+}
+function renderTeam() { if (!isOwner()) return; $('#team-count').textContent = state.users.length ? number(state.users.length) : ''; if (state.errors.users) return void ($('#team-list').innerHTML = failed('users')); $('#team-list').innerHTML = state.users.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>${state.users.map(u => `<tr><td class="product-name">${esc(u.name)}</td><td>${esc(u.email)}</td><td>${u.role === 'owner' ? '<span class="badge">Owner</span>' : `<label class="sr-only" for="role-${esc(u.id)}">Role for ${esc(u.name)}</label><select class="role-select" id="role-${esc(u.id)}" data-role-id="${esc(u.id)}">${['manager','staff','viewer'].map(r => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${cap(r)}</option>`).join('')}</select>`}</td><td>${u.role !== 'owner' ? `<div class="row-actions"><button class="destructive" data-action="disable-user" data-id="${esc(u.id)}">Disable</button></div>` : '—'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty"><strong>No teammates yet.</strong>Add a teammate to get started.</div>'; }
+function renderAll() { renderOverview(); renderProducts(); renderSales(); renderTeam(); renderSync(); }
+$('#product-search').addEventListener('input',renderProducts);
+$('#product-filter').addEventListener('change',renderProducts);
+$$('.close-dialog').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
+function openDialog(id) { const dialog = $('#'+id); formError(dialog); dialog.showModal(); }
+function findById(list,id) { return list.find(item => String(item.id) === String(id)); }
+$('#add-product').addEventListener('click', () => { if (!canManage()) return; const form = $('#product-form'); form.reset(); form.dataset.dirty='0'; form.dataset.wholesaleManual='0'; form.elements.id.value = ''; form.elements.price.required = true; form.elements.quantity.required = true; $('#edit-product-actions').hidden = true; $('#initial-quantity-label').hidden = false; $('#purchase-cost-label').hidden = false; fCostEnabled(form,true); updateWholesaleInput(form); $('#product-dialog-title').textContent = 'Add product'; openDialog('product-dialog'); });
+function editProduct(product) { const f = $('#product-form'); f.reset(); f.dataset.dirty='0'; f.dataset.wholesaleManual=product.wholesale_price_cents == null ? '0' : '1'; f.elements.id.value = product.id; f.elements.name.value = product.name; f.elements.sku.value = product.sku; f.elements.category.value = product.category || ''; f.elements.price.value = product.price_cents == null ? '' : (product.price_cents / 100).toFixed(2); f.elements.wholesale_price.value = ((product.effective_wholesale_price_cents ?? product.calculated_wholesale_price_cents) == null ? '' : ((product.wholesale_price_cents ?? product.effective_wholesale_price_cents ?? product.calculated_wholesale_price_cents) / 100).toFixed(2)); f.elements.price.required = false; f.elements.reorder_level.value = product.reorder_level; f.elements.quantity.required = false; $('#edit-product-actions').hidden = false; $('#initial-quantity-label').hidden = true; $('#purchase-cost-label').hidden = true; fCostEnabled(f,false); updateWholesaleHint(f); $('#product-dialog-title').textContent = 'Edit product'; openDialog('product-dialog'); }
+function derivedWholesale(priceCents,costCents) { return Number.isSafeInteger(priceCents) && Number.isSafeInteger(costCents) && costCents < priceCents ? Math.floor((priceCents+costCents)/2) : null; }
+function updateWholesaleHint(form) { const price=parsePrice(form.elements.price.value.trim()), raw=form.elements.wholesale_price.value.trim(), wholesale=raw ? parsePrice(raw) : null, id=form.elements.id.value, product=id ? findById(state.products,id) : null, rawCost=form.elements.purchase_cost.value.trim(), cost=rawCost ? parsePrice(rawCost) : product?.cost_price_cents, manual=form.dataset.wholesaleManual==='1'; let message; if(manual) message=Number.isSafeInteger(wholesale) && Number.isSafeInteger(price) && wholesale < price ? 'Manual wholesale price. Choose Use calculated price to return to automatic calculation.' : 'Wholesale price must be lower than the selling price.'; else if(Number.isSafeInteger(price) && Number.isSafeInteger(cost) && cost >= price) message=''; else if(Number.isSafeInteger(price) && Number.isSafeInteger(cost)) message=`Calculated automatically: ${money(derivedWholesale(price,cost))}. Edit the value to set a manual price.`; else message='Enter both Selling Price and Cost Price to calculate automatically. You can also enter a manual wholesale price.'; $('#wholesale-price-hint').textContent=message; $('#wholesale-auto').hidden=!manual; }
+function updateWholesaleInput(form) { if (form.dataset.wholesaleManual !== '1') { const price=parsePrice(form.elements.price.value.trim()); const id=form.elements.id.value, product=id ? findById(state.products,id) : null; const rawCost=form.elements.purchase_cost.value.trim(); const cost=rawCost ? parsePrice(rawCost) : product?.cost_price_cents; const wholesale=derivedWholesale(price,cost); form.elements.wholesale_price.value=wholesale == null ? '' : (wholesale/100).toFixed(2); } updateWholesaleHint(form); }
+$('#product-form').addEventListener('input',event=>{const f=$('#product-form');if(f.elements.id.value)f.dataset.dirty='1';if(event.target.matches('[name="wholesale_price"]')){f.dataset.wholesaleManual=event.target.value.trim() ? '1' : '0';if(f.dataset.wholesaleManual==='0')updateWholesaleInput(f);else updateWholesaleHint(f);}else if(event.target.matches('[name="price"],[name="purchase_cost"]'))updateWholesaleInput(f);});
+$('#wholesale-auto').addEventListener('click',()=>{const f=$('#product-form');f.dataset.wholesaleManual='0';f.dataset.dirty=f.elements.id.value?'1':f.dataset.dirty;updateWholesaleInput(f);});
+$('#edit-open-stock').addEventListener('click',()=>{const f=$('#product-form');if(f.dataset.dirty==='1')return formError(f,'Save product details before adjusting stock.');const p=findById(state.products,f.elements.id.value);if(!p)return;$('#product-dialog').close();setTimeout(()=>adjustProduct(p),0);});
+$('#edit-open-cost').addEventListener('click',()=>{const f=$('#product-form');if(f.dataset.dirty==='1')return formError(f,'Save product details before changing the cost price.');const p=findById(state.products,f.elements.id.value);if(!p)return;$('#product-dialog').close();setTimeout(()=>setCostProduct(p),0);});
+function fCostEnabled(form, enabled) { form.elements.purchase_cost.disabled = !enabled; }
+function parsePrice(value) { const match = String(value).match(/^(\d+)(?:\.(\d{1,2}))?$/); return match ? Number(match[1]) * 100 + Number((match[2] || '').padEnd(2,'0')) : NaN; }
+$('#product-form').addEventListener('submit', async event => { event.preventDefault(); const f = event.currentTarget; if (!f.reportValidity()) return; const name = f.elements.name.value.trim(), sku = f.elements.sku.value.trim(), rawPrice = f.elements.price.value.trim(), cents = rawPrice ? parsePrice(rawPrice) : null, id = f.elements.id.value; if (!name || !sku || (rawPrice && !Number.isSafeInteger(cents)) || (!id && cents === null)) return formError(f,'Enter a name, product code, and a valid selling price when adding a product.'); const rawWholesale=f.dataset.wholesaleManual==='1' ? f.elements.wholesale_price.value.trim() : ''; const wholesale=rawWholesale ? parsePrice(rawWholesale) : null; if(rawWholesale && !Number.isSafeInteger(wholesale)) return formError(f,'Enter a valid wholesale price with up to two decimal places.'); if(rawWholesale && (cents == null || wholesale >= cents)) return formError(f,'Wholesale price must be lower than the selling price. Check the cost price or enter a lower wholesale price.'); const body = {name,sku,category:f.elements.category.value.trim(),price_cents:cents,wholesale_price_cents:wholesale,reorder_level:Number(f.elements.reorder_level.value)}; if (!id) { body.quantity = Number(f.elements.quantity.value); const raw = f.elements.purchase_cost.value.trim(); if (raw !== '') { const purchase = parsePrice(raw); if (!Number.isSafeInteger(purchase)) return formError(f,'Enter a valid purchase cost with up to two decimal places, or leave it blank if unknown.'); body.purchase_cost_cents = purchase; } } const button = $('button[type=submit]',f); setBusy(button,true); formError(f); try { await api('/api/products' + (id ? '/'+encodeURIComponent(id) : ''),{method:id?'PUT':'POST',body}); $('#product-dialog').close(); await refresh(['products','movements']); notify(id ? 'Product updated.' : 'Product added.'); } catch (error) { formError(f,error.message); } finally { setBusy(button,false); } });
+function updateRestockCost() { const f = $('#adjust-form'); const positive = Number(f.elements.delta.value) > 0; $('#restock-cost-label').hidden = !positive; f.elements.purchase_cost.disabled = !positive; f.elements.purchase_cost.required = false; }
+$('#adjust-form').elements.delta.addEventListener('input',updateRestockCost);
+function adjustProduct(p) { const f = $('#adjust-form'); f.reset(); f.elements.id.value = p.id; f.dataset.productToken = p.product_token || ''; f.dataset.productName = p.name || ''; f.dataset.productSku = p.sku || ''; f.elements.purchase_cost.placeholder=p.cost_price_cents == null ? 'Optional; leave blank if unknown' : 'Optional; blank keeps saved cost price'; updateRestockCost(); const estimate = findById(estimatedProducts(),p.id); $('#adjust-product').textContent = `${p.name} · ${estimate.quantity === null ? 'unknown' : number(estimate.quantity)} estimated items left`; openDialog('adjust-dialog'); }
+$('#adjust-form').addEventListener('submit', async event => {
+  event.preventDefault(); const f = event.currentTarget, ctx = context();
+  if (!canRestock() || !f.reportValidity()) return;
+  const delta = Number(f.elements.delta.value), reason = f.elements.reason.value.trim(), productId = Number(f.elements.id.value);
+  if (!Number.isSafeInteger(delta) || !delta || Math.abs(delta) > 1000000000 || !reason || !findById(state.products,productId)) return formError(f,'Enter a valid non-zero whole number, a reason, and a listed product.');
+  if (delta < 0 && !device.online) return formError(f,'Negative stock corrections require an online connection.');
+  if (delta < 0 && device.queue.length) return formError(f,'Send or resolve saved changes before reducing stock.');
+  const product = findById(state.products,productId);
+  if (delta > 0 && !validProductToken(f.dataset.productToken)) return formError(f,catalogNeeded);
+  if (delta > 0 && !sameProduct(product,f.dataset.productToken)) return formError(f,'Product changed — close this form and select the product again.');
+  const rawPurchase=delta > 0 ? f.elements.purchase_cost.value.trim() : '';
+  const purchase = rawPurchase ? parsePrice(rawPurchase) : null;
+  if (rawPurchase && !Number.isSafeInteger(purchase)) return formError(f,'Enter the cost price per item with up to two decimal places, or leave it blank to keep the saved cost.');
+  const button = $('button[type=submit]',f); setBusy(button,true); formError(f); let saved = false;
+  try {
+    if (delta < 0) { await emptyQueueAction(ctx, () => api(`/api/products/${productId}/adjust`,{method:'POST',body:{delta,reason}})); await refresh(['products','movements']); notify('Stock correction recorded.'); }
+    else {
+      const id = db.uuid();
+      await queueWrite(ctx, () => db.append(ctx.account,{id,type:'restock',product_id:productId,at:Date.now(),status:'pending',product_snapshot:{name:f.dataset.productName,sku:f.dataset.productSku},body:{delta,reason,purchase_cost_cents:purchase,client_adjustment_id:id,product_token:f.dataset.productToken}}));
+      saved = true; signal('queue'); if (!current(ctx)) return;
+      notify('Restock saved on this device. It is not recorded until the server confirms.');
+      try { await updateQueue(ctx); } catch { device.detail = 'Restock was saved, but the queue could not be read. Reload or check browser storage.'; }
+      void syncSales();
+    }
+    if (current(ctx)) $('#adjust-dialog').close();
+  } catch (error) { if (current(ctx)) formError(f,saved ? 'Restock was saved. Reload to check the queue before trying again.' : (error.message || 'Restock was not saved. Check device storage.')); }
+  finally { setBusy(button,false); }
+});
+// Serialize queue writes and online-only actions across upgraded tabs, using the same lock as sync.
+function queueWrite(ctx, action) {
+  if (!navigator.locks) return action(); // Saved transactions can still be queued without sync support.
+  return navigator.locks.request(`stockroom-sync:${ctx.account}`, async () => { requireCurrent(ctx); return action(); });
+}
+async function emptyQueueAction(ctx, action) {
+  if (!device.online || !device.storage) throw new Error('An online connection and readable device queue are required.');
+  if (!navigator.locks) throw new Error('This action requires browser Web Locks to preserve transaction order.');
+  return navigator.locks.request(`stockroom-sync:${ctx.account}`, async () => {
+    requireCurrent(ctx);
+    if (!device.online || !canManage()) throw new Error('An online owner or manager session is required.');
+    if ((await db.list(ctx.account)).length) throw new Error('Send or resolve saved changes on this device before continuing.');
+    return action();
+  });
+}
+function setCostProduct(p) {
+  const f = $('#set-cost-form'); f.reset(); f.elements.id.value = p.id; f.elements.purchase_cost.value=p.cost_price_cents == null ? '' : (p.cost_price_cents/100).toFixed(2);
+  $('#set-cost-product').textContent = `${p.name} · Saved cost price per item: ${costMoney(p.cost_price_cents)}. Last confirmed by the server.`;
+  openDialog('set-cost-dialog');
+}
+$('#set-cost-form').addEventListener('submit', async event => {
+  event.preventDefault(); const f = event.currentTarget, ctx = context();
+  if (!canManage() || !f.reportValidity()) return;
+  const id = f.elements.id.value, purchase = parsePrice(f.elements.purchase_cost.value.trim());
+  if (!findById(state.products,id) || !Number.isSafeInteger(purchase)) return formError(f,'Choose a listed product and enter a valid purchase cost with up to two decimal places.');
+  const button = $('button[type=submit]',f); setBusy(button,true); formError(f);
+  try {
+    await emptyQueueAction(ctx, () => api(`/api/products/${encodeURIComponent(id)}/set-cost`,{method:'POST',body:{purchase_cost_cents:purchase}}));
+    if (!current(ctx)) return;
+    $('#set-cost-dialog').close(); signal('catalog-invalid'); await refresh(['products','movements']); notify('Cost price updated; historical sales were not changed.');
+  } catch (error) { if (current(ctx)) formError(f,error.message); } finally { setBusy(button,false); }
+});
+let confirmation;
+function confirmAction(title,message,action,label) { $('#confirm-title').textContent = title; $('#confirm-message').textContent = message; $('#confirm-action').textContent = label; confirmation = action; openDialog('confirm-dialog'); }
+$('#confirm-action').addEventListener('click', async event => { const b = event.currentTarget; setBusy(b,true); formError($('#confirm-dialog')); try { await confirmation(); $('#confirm-dialog').close(); } catch (error) { formError($('#confirm-dialog'),error.message); } finally { setBusy(b,false); } });
+function updateDeleteAllConfirmation() {
+  const form = $('#delete-all-products-form');
+  const typed = form.elements.confirmation.value;
+  const business = $('#delete-all-products-business').textContent;
+  $('#delete-all-products-submit').disabled = typed !== business || !form.elements.acknowledge.checked;
+}
+$('#delete-all-products').addEventListener('click', () => {
+  if (!isOwner() || !state.products.length) return;
+  const form = $('#delete-all-products-form'); form.reset(); formError(form);
+  $('#delete-all-products-business').textContent = state.session.user.company_name;
+  $('#delete-all-products-count').textContent = `${number(state.products.length)} products are currently listed. The server will verify the count before deleting.`;
+  $('#delete-all-products-submit').disabled = true;
+  openDialog('delete-all-products-dialog');
+});
+$('#delete-all-products-form').elements.confirmation.addEventListener('input',updateDeleteAllConfirmation);
+$('#delete-all-products-form').elements.acknowledge.addEventListener('change',updateDeleteAllConfirmation);
+$('#delete-all-products-form').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const form=event.currentTarget,ctx=context(),submit=$('#delete-all-products-submit');
+  if(!isOwner()||!form.reportValidity()||submit.disabled)return;
+  setBusy(submit,true,'Deleting...');formError(form);
+  try {
+    const result=await emptyQueueAction(ctx,()=>api('/api/products/delete-all',{method:'POST',body:{confirmation:form.elements.confirmation.value,acknowledge:form.elements.acknowledge.checked,confirm_delete:true,expected_count:state.products.length}}));
+    if(!current(ctx))return;
+    $('#delete-all-products-dialog').close();
+    signal('catalog-invalid');
+    await refresh(['products','movements']);
+    notify(`${number(result.deleted)} products deleted. Sales history was preserved.`);
+  } catch(error) { if(current(ctx))formError(form,error.message||'Products could not be deleted.'); }
+  finally { setBusy(submit,false);updateDeleteAllConfirmation(); }
+});
+document.addEventListener('click', async event => { const retry = event.target.closest('[data-retry]'); if (retry) { retry.disabled = true; await refresh([retry.dataset.retry]); return; } const button = event.target.closest('[data-action]'); if (!button) return; const id = button.dataset.id; const p = findById(state.products,id); if (button.dataset.action === 'set-cost' && p && canManage()) setCostProduct(p); if (button.dataset.action === 'edit-product' && p && canManage()) editProduct(p); if (button.dataset.action === 'adjust' && p && canRestock()) adjustProduct(p); if (button.dataset.action === 'delete-product' && p && canManage()) { const hasSales=Number(p.sale_count)>0; const title=hasSales?'Delete product with sales?':'Delete product?'; const message=hasSales?`Remove ${p.name} from Products? Its confirmed sales and stock movement history will be retained for records and reports. It will no longer be available to sell. Sync this device and other devices first; pending offline changes may not sync after deletion.`:`Delete ${p.name}? This also removes its stock movement history. Sync other devices first.`; confirmAction(title,message,async()=>{await api(`/api/products/${encodeURIComponent(id)}`,{method:'DELETE',body:{confirm_sales:hasSales}});await refresh(['products','movements']);notify(hasSales?'Product removed from Products. Sales history was preserved.':'Product deleted.');},hasSales?'Delete from Products':'Delete product'); } if (button.dataset.action === 'disable-user' && isOwner()) { const u = findById(state.users,id); if (u && u.role !== 'owner') confirmAction('Disable teammate?', `${u.name} will lose access to this workspace.`, async () => { await api(`/api/users/${encodeURIComponent(id)}/disable`,{method:'POST'}); await refresh(['users']); notify('Teammate disabled.'); },'Disable access'); } });
+$('#add-user').addEventListener('click', () => { if (!isOwner()) return; $('#user-form').reset(); openDialog('user-dialog'); });
+$('#user-form').addEventListener('submit', async event => { event.preventDefault(); const f = event.currentTarget; if (!f.reportValidity()) return; const body = {name:f.elements.name.value.trim(),email:f.elements.email.value.trim(),password:f.elements.password.value,role:f.elements.role.value}; if (!body.name) return formError(f,'Enter a name.'); const b = $('button[type=submit]',f); setBusy(b,true); formError(f); try { await api('/api/users',{method:'POST',body}); $('#user-dialog').close(); await refresh(['users']); notify('Teammate added.'); } catch (error) { formError(f,error.message); } finally { setBusy(b,false); } });
+$('#team-list').addEventListener('change', async event => { const el = event.target.closest('[data-role-id]'); if (!el || !isOwner()) return; const user = findById(state.users,el.dataset.roleId); if (!user) return; el.disabled = true; try { await api(`/api/users/${encodeURIComponent(user.id)}/role`,{method:'POST',body:{role:el.value}}); await refresh(['users']); notify('Role updated.'); } catch (error) { el.value = user.role; notify(error.message); } finally { el.disabled = false; } });
+$('#sheets-export').addEventListener('click', async event => { const b = event.currentTarget; setBusy(b,true,'Exporting…'); try { await api('/api/sheets/export',{method:'POST'}); notify('Export to Sheets completed.'); } catch (error) { notify(error.message); } finally { setBusy(b,false); } });
+
+// Keep locally saved transactions visible separately from confirmed server history.
+function renderSync() {
+  if (!state.session) return;
+  const blocked = device.queue.filter(entry => entry.status === 'blocked').length;
+  const pending = device.queue.length - blocked;
+  const title = device.online ? 'Online' : 'Offline / server not verified';
+  $('.sync-panel').dataset.mode = !device.storage ? 'error' : device.online ? 'online' : 'offline';
+  const statusText = `${title} · ${device.syncing ? 'Checking saved changes' : `${pending} pending, ${blocked} blocked`}`;
+  if ($('#sync-status').textContent !== statusText) $('#sync-status').textContent = statusText;
+  const detail = [device.detail];
+  if (blocked) detail.push(`${blocked} blocked. Later changes are paused.`);
+  if (!device.storage) detail.push('Browser storage unavailable; changes cannot be saved.');
+  else if (!device.online) detail.push(device.snapshot ? `Offline · saved ${date(new Date(device.snapshot.at).toISOString())}` : 'Connect to load products.');
+  else if (device.trusted && device.snapshot && device.shell) detail.push('Offline access ready.');
+  else if (device.trusted) detail.push('Preparing offline access…');
+  else detail.push('Offline access off.');
+  $('#sync-detail').textContent = detail.filter(Boolean).join(' ');
+  $('#trust-device').hidden = !device.online || !device.storage || device.trusted;
+  $('#new-sale').disabled = !device.storage || (!device.online && !device.trusted);
+  renderReportControls();
+  const queueProductName = (id, token, snapshot) => {
+    const product = findById(state.products,id);
+    if (snapshot?.name) return `${snapshot.name}${snapshot.sku ? ' · ' + snapshot.sku : ''}${product && !sameProduct(product,token) ? ' (Product changed — check transaction)' : ''}`;
+    return sameProduct(product,token) ? product.name : `Product #${id} · Product changed — check transaction`;
+  };
+  $('#queued-sales-heading').hidden = !device.queue.length && device.storage;
+  const markup = device.queue.length ? device.queue.map(entry => {
+    const restock = entry.type === 'restock';
+    const lines = restock ? `<li>${esc(queueProductName(entry.product_id,entry.body.product_token,entry.product_snapshot))} · +${number(entry.body.delta)} · Cost price: ${entry.body.purchase_cost_cents == null ? 'keep saved price (if known)' : costMoney(entry.body.purchase_cost_cents)}</li>` : (entry.body.items || []).map((item,index) => `<li>${esc(queueProductName(item.product_id,item.product_token,entry.item_snapshots?.[index]))} · −${number(item.quantity)}</li>`).join('');
+    return `<article class="sale-card queued-sale"><div class="sale-card-head"><div><strong>${restock ? 'Restock' : 'Sale'}</strong><span class="subline">${esc(date(new Date(entry.at).toISOString()))} · Ref ${esc(entry.id.slice(0,8))}</span></div><span class="badge ${entry.status === 'blocked' ? 'blocked' : ''}">${entry.status === 'blocked' ? 'Blocked' : 'Pending'}</span></div><ul>${lines}</ul>${entry.body.note || entry.body.reason ? `<p>${esc(entry.body.note || entry.body.reason)}</p>` : ''}${entry.status === 'blocked' ? `<p><strong>Not confirmed:</strong> ${esc(entry.reason)}</p><button class="text-button" type="button" data-discard="${esc(entry.id)}">Discard blocked ${restock ? 'restock' : 'sale'}</button>` : ''}</article>`;
+  }).join('') : device.storage ? '<div class="queue-clear"><span aria-hidden="true">&#10003;</span><strong>All local changes synced</strong><span>0 pending, 0 blocked</span></div>' : '<div class="empty">The local change queue is unavailable right now.</div>';
+  if (lastQueueMarkup !== markup) { $('#queued-sales').innerHTML = markup; lastQueueMarkup = markup; }
+}
+async function updateQueue(ctx) {
+  const queue = await db.list(ctx.account);
+  const snapshot = device.trusted ? await db.catalog(ctx.account) : null;
+  if (current(ctx)) { device.queue = queue; if (snapshot) { device.snapshot = snapshot; state.products = snapshot.products; device.uncertain = snapshot.uncertain || []; } renderAll(); }
+}
+function markOffline() {
+  clearReport();
+  device.online = false; device.verifiedCatalog = false;
+  state.sales = []; state.movements = []; state.users = [];
+  state.errors.sales = state.errors.movements = 'This information requires an online connection.';
+  if (device.snapshot) { state.products = device.snapshot.products; device.uncertain = device.snapshot.uncertain || []; device.productsReady = true; delete state.errors.products; }
+  else if (!device.productsReady) state.errors.products = 'No product list is saved. Go online to download it.';
+}
+function connectionError(error) {
+  if (!state.session) return;
+  device.detail = error.message;
+  markOffline(); updateWorkspace();
+}
+let syncing;
+function syncSales() {
+  if (syncing || !device.online || !device.storage || Date.now() < device.retryAt) return syncing;
+  device.retryAt = 0;
+  const ctx = context();
+  const run = async () => {
+    if (!current(ctx)) return;
+    device.syncing = true; renderSync();
+    let committed = false;
+    try {
+      const batch = (await db.list(ctx.account)).slice(0, 10);
+      for (const queued of batch) {
+        requireCurrent(ctx);
+        const entry = await db.entry(ctx.account,queued.id);
+        if (!entry) continue;
+        if (entry.status === 'blocked') break;
+        const session = await verified(ctx); // Direct, no-store, online session check just before each POST.
+        requireCurrent(ctx);
+        if (!device.online) break;
+        const restock = entry.type === 'restock';
+        const allowed = restock ? ['owner','manager'].includes(session.user.role) : ['owner','manager','staff'].includes(session.user.role);
+        if (!allowed) { await db.settle(ctx.account,entry.id,'block',`Your current role cannot send this ${restock ? 'restock' : 'sale'}.`); signal('queue'); break; }
+        if (!await db.attempted(ctx.account,entry.id)) break;
+        await updateQueue(ctx);
+        requireCurrent(ctx); if (!device.online) break;
+        const response = await request(restock ? `/api/products/${encodeURIComponent(entry.product_id)}/adjust` : '/api/sales',{method:'POST',headers:{...syncHeaders(session.user),'X-CSRF-Token':session.csrf_token},body:entry.body});
+        const data = await responseData(response);
+        // A request may already have committed when the browser loses the response. Only
+        // remove after a valid confirmation; otherwise keep the same UUID for retry.
+        if (response.ok && Number.isSafeInteger(data?.id) && (restock ? Number.isSafeInteger(data?.quantity) && data.quantity >= 0 && typeof data.replayed === 'boolean' : Number.isFinite(data?.total_cents))) {
+          if (await db.settle(ctx.account,entry.id,'commit')) {
+            committed = true; signal('catalog-invalid'); signal('queue');
+            if (current(ctx)) {
+              const ids = restock ? [entry.product_id] : entry.body.items.map(i => i.product_id);
+              device.uncertain = [...new Set([...device.uncertain,...ids.map(String)])];
+              if (device.trusted) { const snapshot = await db.catalog(ctx.account); if (current(ctx)) device.snapshot = snapshot; }
+              if (current(ctx)) notify(restock ? 'Restock recorded.' : `Sale recorded. Final total: ${money(data.total_cents)}.`);
+            }
+          }
+          if (!current(ctx)) break;
+        } else {
+          requireCurrent(ctx);
+          if (response.status === 401) {
+            await lockWorkspace(ctx,'Your session ended. Sign in online as the same user and company to send saved transactions.');
+            break;
+          }
+          const confirmed = await verified(ctx);
+          if (confirmed.csrf_token !== session.csrf_token) break;
+          const roleCanSell = restock ? ['owner','manager'].includes(confirmed.user.role) : ['owner','manager','staff'].includes(confirmed.user.role);
+          if ([400,404,409].includes(response.status) || (response.status === 403 && !roleCanSell)) {
+            await db.settle(ctx.account,entry.id,'block',(readableError(data?.error) || `The server could not record this transaction (HTTP ${response.status}).`) + (response.status === 409 ? ' Check this saved change and resolve it yourself.' : ''));
+            signal('queue');
+            break;
+          } else {
+            const retry = Number(response.headers.get('Retry-After'));
+            device.retryAt = Date.now() + (retry > 0 ? Math.max(30000,Math.min(120000,retry * 1000)) : 30000);
+            device.detail = 'The server has not confirmed the transaction. It is saved here and will be retried.';
+            break;
+          }
+        }
+        if (current(ctx)) await updateQueue(ctx);
+      }
+    } catch (error) {
+      if (current(ctx)) {
+        if (error.transport || error.status >= 500) connectionError(error);
+        else { device.retryAt = Date.now() + 30000; device.detail = 'Sending could not be confirmed. Saved transactions will be retried. If this persists, reload or check browser storage.'; }
+      }
+    } finally {
+      if (current(ctx)) {
+        device.syncing = false;
+        try { await updateQueue(ctx); } catch { device.detail = 'Unable to read the local queue. Check browser storage.'; renderSync(); }
+        if (committed && current(ctx) && device.online) await refresh(['products','movements','sales']);
+      }
+    }
+  };
+  // FIFO across tabs requires a real cross-tab exclusive lock, not just UUID deduplication.
+  if (!navigator.locks) { device.detail = 'This browser cannot send saved changes. Keep them on this device and contact your administrator.'; renderSync(); return; }
+  let ran = false;
+  syncing = navigator.locks.request(`stockroom-sync:${ctx.account}`, {ifAvailable:true}, lock => { if (lock) { ran = true; return run(); } })
+    .catch(() => { if (current(ctx)) {device.detail = 'Sending saved transactions could not start. It will be retried.'; renderSync();} })
+    .finally(() => { syncing = null; if (ran && current(ctx) && device.online && !device.retryAt && device.queue.length && device.queue[0].status !== 'blocked') setTimeout(() => void syncSales(), 0); });
+  return syncing;
+}
+$('#queued-sales').addEventListener('click', event => {
+  const button = event.target.closest('[data-discard]');
+  if (!button) return;
+  const ctx = context();
+  confirmAction('Discard this blocked transaction?', 'This deletes the blocked entry from this browser and allows later transactions to proceed. If its outcome was uncertain, verify server history first: it might already have committed.', async () => {
+    requireCurrent(ctx);
+    const discarded = await db.entry(ctx.account,button.dataset.discard);
+    if (!await db.settle(ctx.account,button.dataset.discard,'discard')) throw new Error('This transaction is no longer blocked. Refresh the queue.');
+    if (discarded?.attempted) { const ids = discarded.type === 'restock' ? [discarded.product_id] : discarded.body.items.map(i => i.product_id); device.uncertain = [...new Set([...device.uncertain,...ids.map(String)])]; signal('catalog-invalid'); }
+    signal('queue'); await updateQueue(ctx);
+    if (current(ctx)) notify('Blocked transaction discarded from this device.');
+    if (current(ctx)) { device.retryAt = 0; void syncSales(); }
+  }, 'Discard transaction');
+});
+$('#csv-export').addEventListener('click', async () => {
+  if (!device.online) return;
+  const ctx = context();
+  try {
+    const session = await verified(ctx);
+    const response = await request('/api/export.csv',{headers:syncHeaders(session.user)});
+    if (!response.ok) throw httpError(response,await responseData(response));
+    const blob = await response.blob();
+    if ((await verified(ctx)).csrf_token !== session.csrf_token) throw stale();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a'); link.href = url; link.download = 'stockroom-inventory.csv'; link.click();
+    setTimeout(() => URL.revokeObjectURL(url),1000);
+  } catch (error) { if (current(ctx)) notify(error.message); }
+});
+
+let importFile = null, importPreview = null;
+function startImport(kind) {
+  if (!device.online) return notify('Connect to import a spreadsheet.');
+  if (device.queue.length) return notify('Sync or resolve saved changes on this device before importing.');
+  const products = kind === 'products';
+  importFile = null; importPreview = null;
+  $('#import-form').reset();
+  $('#import-kind').value = kind;
+  $('#import-title').textContent = products ? 'Import products' : 'Import sales';
+  $('#import-description').textContent = products
+    ? 'Add new products and their opening stock to this business.'
+    : 'Add sales rows to confirmed history. Sales with the same sale_id become one sale.';
+  $('#import-template').href = products ? '/import-templates/products-import.csv' : '/import-templates/sales-import.csv';
+  $('#import-stock-option').hidden = products;
+  $('#import-preview').hidden = true;
+  $('#import-summary').textContent = '';
+  $('#import-errors').replaceChildren();
+  $('#import-status').hidden = true;
+  $('#import-preview-button').disabled = true;
+  $('#import-submit').disabled = true;
+  openDialog('import-dialog');
+}
+$('#product-import').addEventListener('click',()=>startImport('products'));
+$('#sales-import').addEventListener('click',()=>startImport('sales'));
+$('#import-file').addEventListener('change',event=>{
+  importFile = event.currentTarget.files?.[0] || null;
+  importPreview = null;
+  $('#import-preview').hidden = true;
+  $('#import-submit').disabled = true;
+  $('#import-preview-button').disabled = !importFile;
+  $('#import-status').hidden = true;
+});
+async function uploadImport(action) {
+  if (!importFile) throw new Error('Choose a spreadsheet first.');
+  if (!device.online) throw new Error('Connect to import a spreadsheet.');
+  if (device.queue.length) throw new Error('Sync or resolve saved changes on this device before importing.');
+  const form = new FormData();
+  form.append('kind',$('#import-kind').value);
+  form.append('action',action);
+  form.append('deduct_stock',$('#import-deduct-stock').checked ? '1' : '0');
+  form.append('file',importFile,importFile.name);
+  return api('/api/import',{method:'POST',body:form,timeout:120000});
+}
+$('#import-preview-button').addEventListener('click',async event=>{
+  const button=event.currentTarget;button.disabled=true;setBusy(button,true,'Checking...');
+  $('#import-status').hidden=true;$('#import-submit').disabled=true;$('#import-errors').replaceChildren();
+  try {
+    importPreview=await uploadImport('preview');
+    const products=$('#import-kind').value==='products';
+    const count=products?importPreview.import_count:importPreview.sale_count;
+    const label=products?'new products':'sales';
+    $('#import-summary').textContent=importPreview.duplicate_file
+      ? `This exact file was already imported (${importPreview.count} ${products?'products':'sales'}). It will not be added again.`
+      : products
+        ? `${number(count)} new products; ${number(importPreview.skipped_count)} existing SKUs skipped; ${number(importPreview.cost_update_count||0)} existing cost prices updated when supplied; ${number(importPreview.generated_sku_count)} SKUs generated for blank or repeated models; ${number(importPreview.consolidated_count)} duplicate rows combined; ${number(importPreview.missing_price_count)} selling prices left blank for later editing.`
+        : `${number(count)} ${label} found across ${number(importPreview.row_count)} spreadsheet rows.`;
+    for(const row of (importPreview.skipped_rows||[])){const item=document.createElement('li');item.textContent=`Row ${row.row_number}: SKU ${row.sku} already exists; product skipped${row.cost_price_update ? ', saved cost price will be updated' : ''}.`;$('#import-errors').append(item);}
+    for(const row of (importPreview.generated_rows||[])){const item=document.createElement('li');item.textContent=`Row ${row.row_number}: generated SKU ${row.sku} because the model is blank or repeated.`;$('#import-errors').append(item);}
+    for(const message of (importPreview.errors||[]).slice(0,20)){const item=document.createElement('li');item.textContent=message;$('#import-errors').append(item);}
+    if((importPreview.errors||[]).length>20){const item=document.createElement('li');item.textContent='More row errors were found. Fix these and check the file again.';$('#import-errors').append(item);}
+    $('#import-preview').hidden=false;
+    $('#import-submit').disabled=!importPreview.can_import;
+  } catch(error) { $('#import-status').textContent=error.message||'Could not check the spreadsheet.';$('#import-status').hidden=false; }
+  finally { setBusy(button,false);button.disabled=!importFile; }
+});
+$('#import-form').addEventListener('submit',async event=>{
+  event.preventDefault();if(!importPreview?.can_import)return;
+  const button=$('#import-submit');setBusy(button,true,'Importing...');$('#import-status').hidden=true;
+  try {
+    const result=await uploadImport('commit');
+    $('#import-dialog').close();
+    const products=$('#import-kind').value==='products';
+    if(result.duplicate_file) notify('This spreadsheet was already imported; no duplicate records were added.');
+    else if(products) notify(`${number(result.imported)} products imported; ${number(result.skipped||0)} existing products skipped; ${number(result.updated_costs||0)} cost prices updated; ${number(result.generated_skus||0)} SKUs generated.`);
+    else notify(`${number(result.imported_sales)} sales imported${result.stock_deducted?' and stock reduced.':' as history; stock unchanged.'}`);
+    const keys=products?['products','movements']:['sales',...(result.stock_deducted?['products','movements']:[])];
+    await refresh(keys);
+  } catch(error) { $('#import-status').textContent=error.message||'Could not import this spreadsheet.';$('#import-status').hidden=false; }
+  finally { setBusy(button,false);button.disabled=!importPreview?.can_import; }
+});
+
+let editor;
+function saleOptions(selected = '') {
+  const query = ($('#sale-product-search')?.value || '').trim().toLowerCase();
+  return `<option value="">Choose a product</option>${estimatedProducts().filter(p => String(p.id) === String(selected) || !query || `${p.name} ${p.sku}`.toLowerCase().includes(query)).map(p => `<option value="${esc(p.id)}" ${p.price_cents == null && (p.effective_wholesale_price_cents ?? p.calculated_wholesale_price_cents) == null ? 'disabled title="Add a selling price or wholesale price before recording sales"' : ''}>${esc(p.name)} · ${esc(p.sku)} (${p.quantity === null ? 'unknown' : number(p.quantity)} estimated${p.price_cents == null ? ', price needed' : ''})</option>`).join('')}`;
+}
+function salePriceOptions(product,selected='retail') {
+  const wholesale=product?.effective_wholesale_price_cents ?? product?.calculated_wholesale_price_cents;
+  return `<option value="retail" ${selected==='retail'?'selected':''} ${product?.price_cents == null && selected!=='retail' ? 'disabled' : ''}>Retail${product?.price_cents == null ? ' · price unavailable' : ` · ${money(product.price_cents)}`}</option><option value="wholesale" ${selected==='wholesale'?'selected':''} ${wholesale == null && selected!=='wholesale' ? 'disabled title="Add a cost price or wholesale price first"' : ''}>Wholesale${wholesale == null ? ' · price unavailable' : ` · ${money(wholesale)}`}</option>`;
+}
+function updateSalePriceType(row) {
+  const select=$('.sale-price-type',row), product=findById(state.products,$('.sale-product',row).value), previous=select.value || 'retail';
+  select.innerHTML=salePriceOptions(product,previous);
+}
+function refreshSaleCatalog() {
+  if (!$('#sale-dialog').open) return;
+  let changed = false;
+  for (const row of $$('.sale-row', $('#sale-items'))) {
+    const select = $('.sale-product',row), selected = select.value;
+    const product = findById(state.products,selected);
+    select.innerHTML = saleOptions(selected);
+    if (selected && sameProduct(product,row.dataset.productToken)) select.value = selected;
+    else if (selected) { select.value = ''; row.dataset.unresolved = '1'; changed = true; }
+    updateSalePriceType(row);
+    updateSaleStock(row);
+  }
+  updateSaleTotal();
+  if (changed || $$('.sale-row', $('#sale-items')).some(row => row.dataset.unresolved)) $('#draft-status').textContent = 'Draft preserved. The product list changed; choose changed or missing products again before saving.';
+}
+function addSaleRow(line = {}) {
+  const container = $('#sale-items');
+  if (container.children.length >= 100) { notify('A sale can have up to 100 products.'); return false; }
+  const row = document.createElement('div'); row.className = 'sale-row';
+  const index = Math.random().toString(36).slice(2);
+  row.innerHTML = `<label for="sale-product-${index}">Product<select id="sale-product-${index}" class="sale-product" required>${saleOptions(line.product || '')}</select></label><label for="sale-price-type-${index}">Price type<select id="sale-price-type-${index}" class="sale-price-type">${salePriceOptions(null,line.price_type || 'retail')}</select></label><label for="sale-qty-${index}">Quantity<input id="sale-qty-${index}" class="sale-qty" type="number" min="1" max="1000000000" step="1" value="1" required><span class="sale-stock-message" role="status" aria-live="polite"></span></label><button type="button" class="icon-button remove-line" aria-label="Remove product">×</button>`;
+  const select = $('.sale-product',row);
+  const product = findById(state.products,line.product);
+  if (line.product && sameProduct(product,line.product_token)) {
+    select.value = line.product; row.dataset.productToken = line.product_token;
+  } else if (line.product) {
+    // Never attach a restored selection to the current occupant of an old ID.
+    row.dataset.unresolved = '1';
+    if (!validProductToken(line.product_token)) row.dataset.legacy = '1';
+    select.value = '';
+  }
+  $('.sale-qty',row).value = line.quantity ?? '1';
+  container.append(row);
+  updateSalePriceType(row);
+  updateSaleStock(row);
+  return true;
+}
+function updateSaleStock(row) {
+  if (!row) return true;
+  const product = findById(estimatedProducts(),$('.sale-product',row).value), input = $('.sale-qty',row), message = $('.sale-stock-message',row);
+  input.setCustomValidity(''); message.textContent = '';
+  if (!product || product.quantity === null) { input.max = '1000000000'; return true; }
+  input.max = String(Math.max(0,product.quantity));
+  if (Number(input.value) > product.quantity) {
+    const available = number(product.quantity);
+    const text = product.quantity === 0 ? 'No stock remaining. Restock before selling.' : `Only ${available} in stock. Restock before selling more.`;
+    input.setCustomValidity(text); message.textContent = text; return false;
+  }
+  return true;
+}
+function updateSaleTotal() {
+  let total = 0, missing = false;
+  $$('.sale-row', $('#sale-items')).forEach(row => {
+    const product = findById(state.products,$('.sale-product',row).value);
+    const qty = Number($('.sale-qty',row).value);
+    const wholesale=$('.sale-price-type',row).value==='wholesale';
+    const price=wholesale ? (product?.effective_wholesale_price_cents ?? product?.calculated_wholesale_price_cents) : product?.price_cents;
+    if (!sameProduct(product,row.dataset.productToken) || price == null || !Number.isFinite(Number(price))) missing = true;
+    else if (qty > 0 && Number.isFinite(qty)) total += Number(price) * qty;
+  });
+  $('#sale-total').textContent = missing ? 'Unknown' : money(total);
+}
+function saveDraft() {
+  updateSaleTotal();
+  const edit = editor;
+  if (!edit || !current(edit.ctx) || edit.submitting) return;
+  const rows = $$('.sale-row', $('#sale-items'));
+  if ((edit.legacy && (!device.online || !device.verifiedCatalog)) || rows.some(row => row.dataset.unresolved || ($('.sale-product',row).value && !sameProduct(findById(state.products,$('.sale-product',row).value),row.dataset.productToken)))) {
+    $('#draft-status').textContent = 'Draft preserved. Reconnect and update the product list, then choose changed or missing products again before saving.';
+    return;
+  }
+  const cart = {lines:rows.map(row => ({product:$('.sale-product',row).value,product_token:row.dataset.productToken || '',quantity:$('.sale-qty',row).value,price_type:$('.sale-price-type',row).value || 'retail'})), note:$('#sale-form').elements.note.value};
+  const seq = ++edit.seq;
+  $('#draft-status').textContent = 'Saving draft on this device…';
+  edit.tail = edit.tail.then(async () => {
+    if (!current(edit.ctx)) return;
+    edit.version = await db.writeDraft(edit.ctx.account,edit.version,cart);
+    edit.legacy = false; edit.error = null;
+    if (editor === edit && edit.seq === seq) $('#draft-status').textContent = 'Draft saved on this device. Not yet queued.';
+  }).catch(error => {
+    edit.error = error;
+    if (editor === edit && edit.seq === seq) $('#draft-status').textContent = `Draft not saved. ${error.message || 'Check browser storage.'}`;
+  });
+}
+$('#new-sale').addEventListener('click', async () => {
+  const ctx = context();
+  const previous = editor;
+  if (!device.storage || !canSell() || previous?.opening || previous?.submitting) return;
+  const edit = {ctx, opening:true, submitting:false, version:0, seq:0, tail:Promise.resolve(), error:null, pendingSale:null};
+  editor = edit;
+  try {
+    await previous?.tail;
+    if (!current(ctx) || editor !== edit) return;
+    const saved = await db.draft(ctx.account);
+    if (!current(ctx) || editor !== edit) return;
+    const cart = saved?.cart;
+    edit.version = saved?.version || 0;
+    edit.legacy = Boolean(cart?.lines?.some(line => line.product && !validProductToken(line.product_token)));
+    if (!cart && !state.products.length) return notify(device.productsReady ? 'No products are available in the product list.' : 'Connect to load the product list before recording a sale.');
+    const form = $('#sale-form'); form.reset(); $('#sale-items').replaceChildren(); $('#sale-edit-pane').hidden=false; $('#sale-review-pane').hidden=true; $('#sale-edit-actions').hidden=false; $('#sale-review-actions').hidden=true; $('#sale-dialog-title').textContent='Record a sale'; $('#sale-confirm-check').checked=false; $('#confirm-sale').disabled=true; edit.pendingSale=null;
+    for (const line of (cart?.lines?.length ? cart.lines : [{}])) addSaleRow(line);
+    form.elements.note.value = cart?.note || '';
+    updateSaleTotal();
+    $('#draft-status').textContent = $$('.sale-row',form).some(row => row.dataset.unresolved) ? 'Draft preserved. Reconnect and update the product list, then choose changed or missing products again before saving.' : cart ? 'Saved draft restored from this device.' : 'Changes are saved on this device as you edit.';
+    openDialog('sale-dialog');
+  } catch (error) { if (current(ctx)) notify(`The local draft could not be opened. ${error.message || 'Check browser storage.'}`); }
+  finally { edit.opening = false; }
+});
+$('#add-sale-item').addEventListener('click', () => { if (addSaleRow()) saveDraft(); });
+$('#sale-items').addEventListener('click',event => {
+  const button = event.target.closest('.remove-line'); if (!button) return;
+  if ($('#sale-items').children.length === 1) return notify('A sale needs at least one product.');
+  button.closest('.sale-row').remove(); saveDraft();
+});
+$('#sale-form').addEventListener('input', event => { if (event.target.matches('[name="note"]')) saveDraft(); });
+$('#sale-product-search').addEventListener('input',()=>{
+  for (const row of $$('.sale-row',$('#sale-items'))) {
+    const select=$('.sale-product',row), selected=select.value;
+    select.innerHTML=saleOptions(selected);
+    if (selected) select.value=selected;
+  }
+});
+$('#sale-items').addEventListener('change', event => {
+  const priceType=event.target.closest('.sale-price-type');
+  if(priceType){updateSaleTotal();saveDraft();return;}
+  const select = event.target.closest('.sale-product'); if (!select) return;
+  const row = select.closest('.sale-row'), product = findById(state.products,select.value);
+  if (row.dataset.legacy && (!device.online || !device.verifiedCatalog)) {
+    select.value = ''; $('#draft-status').textContent = 'Draft preserved. Reconnect and update the product list before choosing this product again.'; return;
+  }
+  if (select.value && !validProductToken(product?.product_token)) {
+    select.value = ''; $('#draft-status').textContent = catalogNeeded; return;
+  }
+  row.dataset.productToken = product?.product_token || '';
+  if (select.value) { delete row.dataset.unresolved; delete row.dataset.legacy; }
+  updateSalePriceType(row);
+  updateSaleStock(row);
+  saveDraft();
+});
+$('#sale-items').addEventListener('input',event=>{
+  const quantity=event.target.closest('.sale-qty'); if (!quantity) return;
+  updateSaleStock(quantity.closest('.sale-row')); updateSaleTotal(); saveDraft();
+});
+$('#sale-dialog').addEventListener('cancel',event => { if (editor?.submitting) event.preventDefault(); });
+function showSaleReview(edit,items,snapshots,note){
+  const total=items.reduce((sum,line)=>{
+    const product=findById(state.products,line.product_id);
+    const price=line.price_type==='wholesale'?(product?.wholesale_price_cents ?? product?.effective_wholesale_price_cents ?? product?.calculated_wholesale_price_cents):product?.price_cents;
+    return sum+(Number(price)||0)*line.quantity;
+  },0);
+  $('#sale-review-items').innerHTML=items.map((line,index)=>{
+    const product=findById(state.products,line.product_id),snapshot=snapshots[index]||{};
+    const price=line.price_type==='wholesale'?(product?.wholesale_price_cents ?? product?.effective_wholesale_price_cents ?? product?.calculated_wholesale_price_cents):product?.price_cents;
+    const lineTotal=price==null?'Unknown':money(Number(price)*line.quantity);
+    return `<article class="sale-review-item"><div><strong>${number(line.quantity)} &times; ${esc(snapshot.name||product?.name||'Product')}</strong><small>${esc(snapshot.sku||product?.sku||'')} ? ${line.price_type==='wholesale'?'Wholesale':'Retail'} ? ${price==null?'Price unavailable':`${money(price)} each`}</small></div><strong class="sale-review-line-total">${lineTotal}</strong></article>`;
+  }).join('');
+  $('#sale-review-total').textContent=money(total);
+  const noteBox=$('#sale-review-note');noteBox.hidden=!note;noteBox.textContent=note?`Note: ${note}`:'';
+  $('#sale-edit-pane').hidden=true;$('#sale-review-pane').hidden=false;$('#sale-edit-actions').hidden=true;$('#sale-review-actions').hidden=false;
+  $('#sale-dialog-title').textContent='Review sale';$('#sale-confirm-check').checked=false;$('#confirm-sale').disabled=true;
+  formError($('#sale-form'));
+}
+function returnToSaleEdit(){
+  const form=$('#sale-form');formError(form);$('#sale-edit-pane').hidden=false;$('#sale-review-pane').hidden=true;$('#sale-edit-actions').hidden=false;$('#sale-review-actions').hidden=true;$('#sale-dialog-title').textContent='Record a sale';$('#sale-confirm-check').checked=false;$('#confirm-sale').disabled=true;
+}
+$('#sale-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const edit=editor,form=event.currentTarget;
+  if(!edit||!current(edit.ctx)||edit.submitting||!canSell())return;
+  if(!device.storage)return formError(form,'Device storage is unavailable. Nothing was sent.');
+  if(!device.online&&!device.trusted)return formError(form,'Connect to queue this sale or enable offline access when you?re back online.');
+  if($$('.sale-row',form).some(row=>row.dataset.unresolved))return formError(form,'Product changed or is missing. Reconnect, update the product list, and choose each product again.');
+  if(edit.legacy&&(!device.online||!device.verifiedCatalog))return formError(form,'Reconnect and update the product list before saving this old draft.');
+  const stockValid=$$('.sale-row',form).map(updateSaleStock).every(Boolean);
+  if(!stockValid||!form.reportValidity())return;
+  const items=[],snapshots=[],seen=new Set();
+  for(const row of $$('.sale-row',form)){
+    const productId=Number($('.sale-product',row).value),quantity=Number($('.sale-qty',row).value);
+    if(!findById(state.products,productId)||!Number.isSafeInteger(productId)||!Number.isSafeInteger(quantity)||quantity<1||quantity>1000000000)return formError(form,'Choose a currently listed product and a valid quantity for each line.');
+    const product=findById(state.products,productId);
+    if(!validProductToken(row.dataset.productToken))return formError(form,catalogNeeded);
+    if(!sameProduct(product,row.dataset.productToken))return formError(form,'Product changed - manually select the product again.');
+    if(seen.has(productId))return formError(form,'Each product can appear only once. Adjust its quantity instead.');
+    const priceType=$('.sale-price-type',row).value||'retail';
+    if(priceType==='wholesale'&&(product.wholesale_price_cents??product.effective_wholesale_price_cents??product.calculated_wholesale_price_cents)==null)return formError(form,'Set a cost price or wholesale price before recording a wholesale sale.');
+    if(priceType==='retail'&&product.price_cents==null)return formError(form,'Add a selling price before recording a retail sale.');
+    seen.add(productId);items.push({product_id:productId,quantity,price_type:priceType,product_token:row.dataset.productToken});snapshots.push({name:product.name,sku:product.sku});
+  }
+  if(!items.length)return formError(form,'Add at least one product.');
+  const note=form.elements.note.value.trim();
+  edit.pendingSale={items,snapshots,note};
+  showSaleReview(edit,items,snapshots,note);
+});
+$('#sale-confirm-check').addEventListener('change',event=>{$('#confirm-sale').disabled=!event.currentTarget.checked;});
+$('#sale-back-to-edit').addEventListener('click',()=>{if(!editor?.submitting)returnToSaleEdit();});
+$('#confirm-sale').addEventListener('click',async()=>{
+  const edit=editor,form=$('#sale-form'),sale=edit?.pendingSale;
+  if(!edit||!sale||!$('#sale-confirm-check').checked||!current(edit.ctx)||edit.submitting||!canSell())return;
+  if(!device.storage)return formError(form,'Device storage is unavailable. Nothing was sent.');
+  if(!device.online&&!device.trusted)return formError(form,'Connect to queue this sale or enable offline access when you?re back online.');
+  for(const line of sale.items){
+    const product=findById(estimatedProducts(),line.product_id);
+    if(!sameProduct(findById(state.products,line.product_id),line.product_token))return formError(form,'A product changed while reviewing. Go back and choose it again.');
+    if(product?.quantity!==null&&product?.quantity!==undefined&&line.quantity>product.quantity){
+      return formError(form,product.quantity===0?'This product is out of stock. Restock it before saving the sale.':`Only ${number(product.quantity)} in stock. Restock before selling more.`);
+    }
+  }
+  edit.submitting=true;form.inert=true;formError(form);$('#draft-status').textContent='Saving sale to this device?';setBusy($('#confirm-sale'),true,'Saving?');
+  try{
+    await edit.tail;requireCurrent(edit.ctx);
+    const id=db.uuid();
+    edit.version=await queueWrite(edit.ctx,()=>db.writeDraft(edit.ctx.account,edit.version,null,{id,type:'sale',at:Date.now(),status:'pending',item_snapshots:sale.snapshots,body:{items:sale.items,note:sale.note,client_sale_id:id}}));
+  }catch(error){
+    if(current(edit.ctx))formError(form,`Sale not saved or sent. ${error.message||'Check browser storage.'}`);
+    return;
+  }finally{edit.submitting=false;form.inert=false;setBusy($('#confirm-sale'),false);}
+  edit.pendingSale=null;signal('queue');if(!current(edit.ctx))return;
+  $('#sale-dialog').close();notify('Sale saved on this device. It is not recorded until the server confirms.');
+  try{await updateQueue(edit.ctx);}catch{if(current(edit.ctx)){device.detail='The sale was saved, but the queue could not be read. Reload or check browser storage.';renderSync();}}
+  if(current(edit.ctx))void syncSales();
+});
+
+let checking;
+function checkConnection({reload = false} = {}) {
+  if (!state.session || checking) return checking;
+  const ctx = context();
+  checking = (async () => {
+    try {
+      if (device.storage) await updateQueue(ctx).catch(() => {});
+      await verified(ctx);
+      const reconnecting = !device.online;
+      device.online = true; device.detail = '';
+      updateWorkspace();
+      if (reconnecting || reload || !device.productsReady) await refresh(['products','movements','sales',...(isOwner()?['users']:[])]);
+      if (current(ctx)) void syncSales();
+    } catch (error) { if (current(ctx)) connectionError(error); }
+  })().finally(() => { checking = null; });
+  return checking;
+}
+$('#sync-now').addEventListener('click', () => { device.retryAt = 0; void checkConnection({reload:true}); });
+$('#trust-device').addEventListener('click', async () => {
+  if (!device.online || !device.storage || !window.confirm('Enable offline access only in a private browser profile. This browser can show a saved product list and allow sales and permitted restocks without signing in again while offline. Anyone who can open this browser profile could see those details. Browser storage may be cleared or lost. Continue?')) return;
+  const ctx = context(); const button = $('#trust-device'); button.disabled = true;
+  try {
+    const session = await verified(ctx);
+    await db.trust(session.user);
+    if (!current(ctx)) { await db.forget(ctx.account); return; }
+    if ((await verified(ctx)).csrf_token !== session.csrf_token) { await db.forget(ctx.account); throw stale(); }
+    device.trusted = true;
+    try { localStorage.removeItem('stockroom-offline-disabled'); } catch { /* storage can be blocked */ }
+    if (navigator.storage?.persist) void navigator.storage.persist().catch(() => {});
+    await refresh(['products']);
+    renderSync();
+  } catch (error) {
+    if (!device.trusted || !current(ctx)) await db.forget(ctx.account).catch(() => {});
+    if (current(ctx)) notify(error.message || 'Could not enable offline access.');
+  } finally { button.disabled = false; }
+});
+const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('stockroom-device') : null;
+function signal(kind) {
+  if (channel) channel.postMessage(kind);
+  else { try { localStorage.setItem('stockroom-device-event',`${kind}:${Date.now()}:${Math.random()}`); } catch { /* browser storage unavailable */ } }
+}
+function onSignal(kind) {
+  if (kind === 'catalog-invalid' && state.session) { device.uncertain = state.products.map(p => String(p.id)); renderAll(); if (device.online) void refresh(['products']); }
+  if (kind === 'queue' && state.session && device.storage) void updateQueue(context()).catch(() => {});
+  if (kind === 'account' && state.session) showAuth('The workspace or offline access changed in another tab. Sign in online to continue.');
+}
+if (channel) channel.addEventListener('message',event => onSignal(event.data));
+else window.addEventListener('storage',event => { if (event.key === 'stockroom-device-event') onSignal(event.newValue?.split(':')[0]); });
+window.addEventListener('online', () => void checkConnection());
+window.addEventListener('offline', () => { if (state.session) { device.detail = 'Connection lost.'; markOffline(); updateWorkspace(); } });
+window.addEventListener('focus', () => void checkConnection());
+window.addEventListener('pageshow', event => { if (event.persisted && state.session) { showAuth('Sign in online to reopen this workspace after browser navigation.'); void init(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkConnection(); });
+setInterval(() => { if (state.session) void checkConnection(); },30000);
+async function init() {
+  let session;
+  try { session = await onlineSession(); }
+  catch (error) {
+    if (error.transport || error.status >= 500) {
+      try {
+        let allowed = true;
+        try { allowed = localStorage.getItem('stockroom-offline-disabled') !== '1'; } catch { /* IDB still controls the hint */ }
+        const hint = allowed && await db.hint();
+        if (hint) return showWorkspace({authenticated:true,user:hint},false);
+      } catch { /* do not open offline without a readable, explicitly trusted hint */ }
+    }
+    return showAuth('Couldn’t verify your session. Connect to Stockroom and sign in.');
+  }
+  if (accountOf(session)) return showWorkspace(session,true);
+  showAuth('Sign in online to open your workspace. Sign in as the same user and company to send any saved transactions.');
+  try { await db.forget(); } catch { /* no verified local account is shown */ }
+}
+// Reports are server snapshots only. They are never persisted to the offline cache.
+const reportPeriods = {
+  day:'Today so far.',
+  '3days':'Today plus two prior calendar days.',
+  week:'This week, Monday to date.',
+  month:'This month to date.',
+  year:'This year to date.'
+};
+function clearReport() {
+  reportGeneration++; reportData = null; reportBusy = false;
+  const output = $('#report-output'); if (output) output.replaceChildren();
+  const error = $('#report-error'); if (error) { error.textContent = ''; error.hidden = true; }
+  renderReportControls();
+}
+function renderReportControls() {
+  const generate = $('#generate-report'), print = $('#print-report');
+  if (!generate || !print) return;
+  generate.disabled = !device.online || !canReport() || reportBusy;
+  generate.textContent = reportBusy ? 'Creating…' : 'Create report';
+  print.disabled = !device.online || !canReport() || !reportData || reportBusy;
+  $('#report-period-description').textContent = reportPeriods[$('#report-period').value] || '';
+  $('#report-connection').textContent = device.online ? 'Connected' : 'Connect to create a report';
+  const blocked = device.queue.filter(entry => entry.status === 'blocked').length;
+  $('#report-queue').textContent = device.storage ? `${device.queue.length} unsynced · ${blocked} blocked` : 'Saved changes unavailable';
+}
+const reportNumber = value => value == null || value === '' || !Number.isFinite(Number(value)) ? '—' : number(value);
+const reportMoney = value => value == null || value === '' || !Number.isFinite(Number(value)) ? '—' : money(value);
+const reportText = value => value == null || value === '' ? '—' : esc(value);
+function reportTable(rows, lowStock = false) {
+  if (!Array.isArray(rows) || !rows.length) return '<div class="empty">None to show.</div>';
+  return `<div class="table-wrap"><table><thead><tr><th>Product</th><th>Product code</th>${lowStock ? '<th>Items left</th><th>Show as low at or below</th>' : '<th>Items sold</th><th>Sales total</th>'}</tr></thead><tbody>${rows.map(row => `<tr><td class="product-name">${reportText(row?.name)}</td><td>${reportText(row?.sku)}</td>${lowStock ? `<td>${reportNumber(row?.quantity)}</td><td>${reportNumber(row?.reorder_level)}</td>` : `<td>${reportNumber(row?.units)}</td><td>${reportMoney(row?.revenue_cents)}</td>`}</tr>`).join('')}</tbody></table></div>`;
+}
+function productSummaryTable(rows) {
+  if (!Array.isArray(rows)) return '<div class="empty">Product cost breakdown is unavailable.</div>';
+  if (!rows.length) return '<div class="empty">No products sold in this period.</div>';
+  return `<div class="table-wrap"><table><thead><tr><th>Product</th><th>Product code</th><th>Items sold</th><th>Sales total</th><th>Cost of items sold</th><th>Gross profit (before expenses)</th><th>Unknown cost units</th></tr></thead><tbody>${rows.map(row => `<tr><td class="product-name">${reportText(row?.name)}</td><td>${reportText(row?.sku)}</td><td>${reportNumber(row?.units)}</td><td>${reportMoney(row?.revenue_cents)}</td><td>${costMoney(row?.cost_total_cents)}</td><td>${profitMoney(row?.gross_profit_cents)}</td><td>${row?.unknown_cost_units == null ? 'Unknown' : reportNumber(row.unknown_cost_units)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function displayReport(data) {
+  const metrics = [ ['Sales total',reportMoney(data.total_cents)], ['Sales count',reportNumber(data.sales_count)], ['Items sold',reportNumber(data.units_sold)], ['Average sale',reportMoney(data.average_cents)], ['Cost of items sold',costMoney(data.total_cost_cents)], ['Gross profit (before expenses)',profitMoney(data.gross_profit_cents)], ['Items with unknown cost',data.unknown_cost_units == null ? 'Unknown' : reportNumber(data.unknown_cost_units)], ['Current items in stock',reportNumber(data.inventory_units)], ['Current stock value at selling prices',reportMoney(data.inventory_cents)] ];
+  $('#report-output').innerHTML = `<article class="report-document"><header class="report-document-head"><div class="eyebrow">REPORT</div><h2>${reportText(data.company_name)}</h2><h3>${reportText(data.label)}</h3><p>${reportText(data.start)} to ${reportText(data.end)} · ${reportText(data.timezone)}</p><p>Generated ${reportText(data.generated_at)} · Stock as of report time.</p><p>Includes confirmed transactions only.</p></header><div class="report-metrics">${metrics.map(([label,value]) => `<div class="metric"><div class="metric-top">${label}</div><div class="metric-value">${value}</div></div>`).join('')}</div><section class="report-section"><h3>Products sold</h3><p class="report-notice">Gross profit is before expenses. Unknown cost is not zero.</p><div class="panel">${productSummaryTable(data.product_summary)}</div></section><section class="report-section"><h3>Top by quantity</h3><div class="panel">${reportTable(data.top_units)}</div></section><section class="report-section"><h3>Top by sales</h3><div class="panel">${reportTable(data.top_revenue)}</div></section><section class="report-section"><h3>Low stock</h3><div class="panel">${reportTable(data.low_stock,true)}</div></section></article>`;
+}
+$('#report-period').addEventListener('change', () => clearReport());
+$('#generate-report').addEventListener('click', async () => {
+  if (!device.online || !canReport() || state.view !== 'reports' || reportBusy) return;
+  clearReport();
+  const generation = reportGeneration, ctx = context(), period = $('#report-period').value;
+  if (!Object.hasOwn(reportPeriods,period)) return;
+  reportBusy = true; renderReportControls();
+  const valid = () => generation === reportGeneration && current(ctx) && state.view === 'reports' && location.hash.slice(1) === 'reports' && device.online && canReport() && $('#report-period').value === period;
+  try {
+    const before = await verified(ctx);
+    if (!valid()) return;
+    const response = await request(`/api/reports?period=${encodeURIComponent(period)}`,{headers:syncHeaders(before.user)});
+    const data = await responseData(response);
+    if (!valid()) return;
+    if (response.status === 401) { await lockWorkspace(ctx, 'Your session ended. Sign in online to continue.'); return; }
+    if (!response.ok || !data || typeof data !== 'object' || Array.isArray(data)) throw httpError(response,data);
+    const after = await verified(ctx);
+    if (!valid() || before.csrf_token !== after.csrf_token || before.user.role !== after.user.role) return;
+    reportData = data; displayReport(data);
+  } catch (error) {
+    if (valid()) { $('#report-error').textContent = error.message; $('#report-error').hidden = false; if (error.transport) connectionError(error); }
+  } finally { if (generation === reportGeneration) { reportBusy = false; renderReportControls(); } }
+});
+$('#print-report').addEventListener('click', async () => {
+  if (!device.online || !canReport() || !reportData || state.view !== 'reports' || reportBusy) return;
+  const generation = reportGeneration, ctx = context(), token = state.session.csrf_token;
+  reportBusy = true; renderReportControls();
+  try {
+    const session = await verified(ctx);
+    if (generation === reportGeneration && current(ctx) && device.online && canReport() && state.view === 'reports' && location.hash.slice(1) === 'reports' && reportData && token === session.csrf_token) window.print();
+  } catch (error) { if (current(ctx)) connectionError(error); }
+  finally { if (generation === reportGeneration) { reportBusy = false; renderReportControls(); } }
+});
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('controllerchange', () => { device.shell = Boolean(navigator.serviceWorker.controller); renderSync(); });
+  device.shell = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).catch(() => { if (!device.shell && state.session) {device.detail = 'The offline page could not be installed; transactions can still be queued on this page.'; renderSync();} });
+}
+void init();

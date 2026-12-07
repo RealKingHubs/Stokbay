@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: stockroom
+    runtime: python
+    plan: free
+    autoDeployTrigger: checksPass
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn --workers 1 --threads 8 --bind 0.0.0.0:$PORT wsgi:application
+    envVars:
+      - key: GUNICORN_CMD_ARGS
+        value: ""
+      - key: HOST
+        value: 0.0.0.0
+      - key: APP_ENV
+        value: production
+      - key: PAYSTACK_ENFORCE_SUBSCRIPTION
+        value: "0"
+      - key: REGISTRATION_ENABLED
+        value: "0"
+      - key: SECURE_COOKIE
+        value: "1"
+      - key: DATABASE_URL
+        sync: false
+      - key: SITE_BASE_URL
+        sync: false
