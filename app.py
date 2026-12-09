@@ -14,7 +14,6 @@ import json
 import os
 import re
 import secrets
-import sqlite3
 import time
 from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
@@ -486,7 +485,7 @@ def save_stock_value(db, cid, pid, value):
     db.execute('''INSERT INTO product_costs(company_id,product_id,stock_value_cents) VALUES(?,?,?)
                   ON CONFLICT(company_id,product_id) DO UPDATE SET stock_value_cents=excluded.stock_value_cents''', (cid, pid, value))
 
-def product_record(row):
+def product_record(row, include_cost=True):
     item = dict(row)
     qty = item['quantity']
     if qty == 0:
@@ -502,10 +501,14 @@ def product_record(row):
         if manual_wholesale is not None and item['price_cents'] is not None
         and manual_wholesale < item['price_cents']
         else item['calculated_wholesale_price_cents'])
+    if not include_cost:
+        item['cost_price_cents'] = None
+        item['stock_value_cents'] = None
+        item['average_cost_cents'] = None
     return item
 
-def product_list(db, company_id):
-    return [product_record(x) for x in db.execute('''SELECT p.id,p.name,p.sku,p.category,CASE WHEN p.price_known=1 THEN p.price_cents ELSE NULL END AS price_cents,p.cost_price_cents,p.wholesale_price_cents,p.quantity,p.reorder_level,c.stock_value_cents,i.product_token,(SELECT COUNT(*) FROM sale_items si WHERE si.company_id=p.company_id AND si.product_id=p.id) AS sale_count
+def product_list(db, company_id, include_cost=True):
+    return [product_record(x, include_cost) for x in db.execute('''SELECT p.id,p.name,p.sku,p.category,CASE WHEN p.price_known=1 THEN p.price_cents ELSE NULL END AS price_cents,p.cost_price_cents,p.wholesale_price_cents,p.quantity,p.reorder_level,c.stock_value_cents,i.product_token,(SELECT COUNT(*) FROM sale_items si WHERE si.company_id=p.company_id AND si.product_id=p.id) AS sale_count
         FROM products p LEFT JOIN product_costs c ON c.company_id=p.company_id AND c.product_id=p.id
         LEFT JOIN product_identities i ON i.company_id=p.company_id AND i.product_id=p.id
         WHERE p.company_id=? AND p.archived=0 ORDER BY p.name,p.id''', (company_id,))]
@@ -527,7 +530,7 @@ def verify_product_token(db, company_id, product_id, token):
     if not row or not hmac.compare_digest(token, row['product_token']):
         raise APIError(409, 'Product identity changed or product unavailable; reconcile this queued operation')
 
-def sales_list(db, company_id):
+def sales_list(db, company_id, include_cost=True):
     rows = db.execute('SELECT id,created_at,total_cents,created_by,note FROM sales WHERE company_id=? ORDER BY id DESC', (company_id,)).fetchall()
     result = []
     for row in rows:
@@ -539,7 +542,10 @@ def sales_list(db, company_id):
             WHERE i.company_id=? AND i.sale_id=? ORDER BY i.id''', (company_id, row['id'])):
             line = dict(item)
             cost = line['cost_total_cents']
-            line['gross_profit_cents'] = line['quantity'] * line['unit_price_cents'] - cost if cost is not None else None
+            if include_cost:
+                line['gross_profit_cents'] = line['quantity'] * line['unit_price_cents'] - cost if cost is not None else None
+            else:
+                line.pop('cost_total_cents', None)
             sale['items'].append(line)
         result.append(sale)
     return result
@@ -1366,10 +1372,11 @@ class Handler(BaseHTTPRequestHandler):
                     if db.in_transaction: db.rollback()
                     raise
                 return self.send_data(200,{'ok':True,'deleted':total})
-            if self.command == 'GET' and path == '/api/products': return self.send_data(200,product_list(db,cid))
+            financial_access = user['role'] in {'owner', 'manager'}
+            if self.command == 'GET' and path == '/api/products': return self.send_data(200,product_list(db,cid,financial_access))
             if self.command == 'GET' and path == '/api/movements':
                 return self.send_data(200,[dict(r) for r in db.execute('SELECT id,name,sku,delta,quantity_after,reason,created_at FROM movements WHERE company_id=? ORDER BY id DESC LIMIT 100',(cid,))])
-            if self.command == 'GET' and path == '/api/sales': return self.send_data(200,sales_list(db,cid))
+            if self.command == 'GET' and path == '/api/sales': return self.send_data(200,sales_list(db,cid,financial_access))
             if self.command == 'GET' and path == '/api/reports':
                 self.require(user, {'owner', 'manager'})
                 params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
@@ -1405,10 +1412,12 @@ class Handler(BaseHTTPRequestHandler):
                 })
             if self.command == 'GET' and path == '/api/export.csv':
                 output=io.StringIO(newline=''); writer=csv.writer(output)
-                writer.writerow(['id','name','sku','category','price_cents','cost_price_cents','wholesale_price_cents','calculated_wholesale_price_cents','effective_wholesale_price_cents','quantity','reorder_level','stock_value_at_cost_cents'])
-                for p in product_list(db,cid):
+                fields=['id','name','sku','category','price_cents','wholesale_price_cents','calculated_wholesale_price_cents','effective_wholesale_price_cents','quantity','reorder_level']
+                if financial_access: fields += ['cost_price_cents','stock_value_cents']
+                writer.writerow(['stock_value_at_cost_cents' if field == 'stock_value_cents' else field for field in fields])
+                for p in product_list(db,cid,financial_access):
                     vals=[]
-                    for v in (p[k] for k in ('id','name','sku','category','price_cents','cost_price_cents','wholesale_price_cents','calculated_wholesale_price_cents','effective_wholesale_price_cents','quantity','reorder_level','stock_value_cents')):
+                    for v in (p[k] for k in fields):
                         if isinstance(v,str) and v.lstrip(' \t\r\n').startswith(('=','+','-','@')): v="'"+v
                         vals.append(v)
                     writer.writerow(vals)
