@@ -1,4 +1,4 @@
-"""Stockroom: standard-library HTTP/SQLite backend.
+"""Stocbay: standard-library HTTP/SQLite backend.
 
 Run with python app.py. Configuration is read from HOST, PORT, INVENTORY_DB,
 SECURE_COOKIE, REGISTRATION_ENABLED (default 1). All monetary values are cents.
@@ -85,7 +85,7 @@ CREATE TRIGGER IF NOT EXISTS product_identity_immutable BEFORE UPDATE ON product
     SELECT RAISE(ABORT, 'Product identity is immutable');
 END;
 CREATE TABLE IF NOT EXISTS sales(id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL REFERENCES companies(id), created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), total_cents INTEGER NOT NULL, created_by TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', UNIQUE(id,company_id));
-CREATE TABLE IF NOT EXISTS sale_items(id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, sale_id INTEGER NOT NULL, product_id INTEGER NOT NULL, name TEXT NOT NULL, sku TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity>0), unit_price_cents INTEGER NOT NULL, FOREIGN KEY(sale_id,company_id) REFERENCES sales(id,company_id), FOREIGN KEY(product_id,company_id) REFERENCES products(id,company_id));
+CREATE TABLE IF NOT EXISTS sale_items(id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, sale_id INTEGER NOT NULL, product_id INTEGER NOT NULL, name TEXT NOT NULL, sku TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity>0), unit_price_cents INTEGER NOT NULL, original_price_cents INTEGER CHECK(original_price_cents IS NULL OR original_price_cents>=0), reference_price_cents INTEGER CHECK(reference_price_cents IS NULL OR reference_price_cents>=0), price_type TEXT CHECK(price_type IS NULL OR price_type IN ('retail','wholesale')), discount_cents INTEGER CHECK(discount_cents IS NULL OR discount_cents>=0), FOREIGN KEY(sale_id,company_id) REFERENCES sales(id,company_id), FOREIGN KEY(product_id,company_id) REFERENCES products(id,company_id));
 CREATE UNIQUE INDEX IF NOT EXISTS sale_items_id_company_idx ON sale_items(id,company_id);
 CREATE TABLE IF NOT EXISTS product_costs(
     company_id INTEGER NOT NULL, product_id INTEGER NOT NULL, stock_value_cents INTEGER CHECK(stock_value_cents IS NULL OR stock_value_cents>=0),
@@ -248,6 +248,16 @@ def init_db():
         # insert trigger or another process must never be replaced.
         db.execute('BEGIN IMMEDIATE')
         try:
+            sale_item_columns = {row['name'] for row in db.execute('PRAGMA table_info(sale_items)')}
+            if 'original_price_cents' not in sale_item_columns:
+                db.execute('ALTER TABLE sale_items ADD COLUMN original_price_cents INTEGER CHECK(original_price_cents IS NULL OR original_price_cents>=0)')
+            for column, ddl in (
+                ('reference_price_cents','INTEGER CHECK(reference_price_cents IS NULL OR reference_price_cents>=0)'),
+                ('price_type',"TEXT CHECK(price_type IS NULL OR price_type IN ('retail','wholesale'))"),
+                ('discount_cents','INTEGER CHECK(discount_cents IS NULL OR discount_cents>=0)'),
+            ):
+                if column not in sale_item_columns:
+                    db.execute(f'ALTER TABLE sale_items ADD COLUMN {column} {ddl}')
             db.execute('''INSERT OR IGNORE INTO session_workspaces(token_hash,company_id)
                 SELECT s.token_hash,u.company_id FROM sessions s JOIN users u ON u.id=s.user_id''')
             product_columns = {row['name'] for row in db.execute('PRAGMA table_info(products)')}
@@ -518,12 +528,13 @@ def verify_product_token(db, company_id, product_id, token):
         raise APIError(409, 'Product identity changed or product unavailable; reconcile this queued operation')
 
 def sales_list(db, company_id):
-    rows = db.execute('SELECT id,created_at,total_cents,created_by FROM sales WHERE company_id=? ORDER BY id DESC', (company_id,)).fetchall()
+    rows = db.execute('SELECT id,created_at,total_cents,created_by,note FROM sales WHERE company_id=? ORDER BY id DESC', (company_id,)).fetchall()
     result = []
     for row in rows:
         sale = dict(row)
         sale['items'] = []
-        for item in db.execute('''SELECT i.name,i.sku,i.quantity,i.unit_price_cents,c.cost_total_cents
+        for item in db.execute('''SELECT i.name,i.sku,i.quantity,i.unit_price_cents,i.original_price_cents,
+            i.reference_price_cents,i.price_type,i.discount_cents,c.cost_total_cents
             FROM sale_items i LEFT JOIN sale_item_costs c ON c.company_id=i.company_id AND c.sale_item_id=i.id
             WHERE i.company_id=? AND i.sale_id=? ORDER BY i.id''', (company_id, row['id'])):
             line = dict(item)
@@ -760,8 +771,15 @@ def commit_sales_import(db, company_id, user, prepared, file_hash, deduct_stock)
                     db.execute('UPDATE products SET quantity=? WHERE id=? AND company_id=?',
                                (after,row['id'],company_id))
                     product['quantity'] = after
-                item_id = db.execute('''INSERT INTO sale_items(company_id,sale_id,product_id,name,sku,quantity,unit_price_cents)
-                    VALUES(?,?,?,?,?,?,?)''', (company_id,sid,row['id'],row['name'],row['sku'],quantity,price)).lastrowid
+                # Sales spreadsheets provide the actual sold price but not a
+                # historical price basis. Use the current retail price only
+                # when it is at least the imported price; otherwise the old
+                # reference cannot be inferred safely.
+                reference_price = row['price_cents'] if row['price_cents'] is not None and price <= row['price_cents'] else None
+                original_price = reference_price
+                discount = (reference_price - price) * quantity if reference_price is not None else None
+                item_id = db.execute('''INSERT INTO sale_items(company_id,sale_id,product_id,name,sku,quantity,unit_price_cents,original_price_cents,reference_price_cents,price_type,discount_cents)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?)''', (company_id,sid,row['id'],row['name'],row['sku'],quantity,price,original_price,reference_price,'retail' if reference_price is not None else None,discount)).lastrowid
                 db.execute('INSERT INTO sale_item_costs(company_id,sale_item_id,cost_total_cents) VALUES(?,?,?)',
                            (company_id,item_id,line['cost_total_cents']))
                 if deduct_stock:
@@ -784,7 +802,7 @@ def commit_sales_import(db, company_id, user, prepared, file_hash, deduct_stock)
             'stock_deducted':bool(deduct_stock)}
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = 'Stockroom'
+    server_version = 'Stocbay'
     sys_version = ''
     def log_message(self, fmt, *args):
         # No request bodies, cookies, query strings, emails, or credentials in logs.
@@ -1375,6 +1393,8 @@ class Handler(BaseHTTPRequestHandler):
                     'start': window.start.isoformat(), 'end': window.end.isoformat(),
                     'timezone': zone.key, 'generated_at': generated_at.isoformat(),
                     'sales_count': report.sale_count, 'total_cents': report.sales_cents,
+                    'discount_cents': report.discount_cents,
+                    'sales_before_discount_cents': (None if report.discount_cents is None else report.sales_cents + report.discount_cents),
                     'units_sold': report.units_sold, 'average_cents': report.average_sale_cents,
                     'top_units': ranked(report.top_units), 'top_revenue': ranked(report.top_revenue),
                     'inventory_units': report.inventory_units,
@@ -1579,11 +1599,17 @@ class Handler(BaseHTTPRequestHandler):
                     if pid in seen: raise APIError(400,'Duplicate product')
                     price_type=item.get('price_type','retail')
                     if price_type not in ('retail','wholesale'): raise APIError(400,'Invalid price_type')
-                    seen.add(pid); requested.append((pid,qty,price_type))
+                    sold_price = integer(item,'unit_price_cents',0,1_000_000_000) if 'unit_price_cents' in item else None
+                    seen.add(pid); requested.append((pid,qty,price_type,sold_price))
                     if 'product_token' in item: tokens[pid] = item['product_token']
                 if client_sale_id is not None:
-                    # Only validated sale inputs affect equivalence, not line ordering or client prices.
-                    canonical_items = ([(pid,qty, {'product_token': tokens[pid]} if pid in tokens else {'missing_product_token': True}) if price_type=='retail' else (pid,qty,price_type, {'product_token': tokens[pid]} if pid in tokens else {'missing_product_token': True}) for pid,qty,price_type in sorted(requested)] if tokens else [(pid,qty) if price_type=='retail' else (pid,qty,price_type) for pid,qty,price_type in sorted(requested)])
+                    # Keep old queued sales replay-compatible; new custom prices
+                    # are included so a reused client ID cannot change its sale.
+                    legacy_requested=[(pid,qty,price_type) for pid,qty,price_type,_sold_price in requested]
+                    if all(sold_price is None for _pid,_qty,_price_type,sold_price in requested):
+                        canonical_items = ([(pid,qty, {'product_token': tokens[pid]} if pid in tokens else {'missing_product_token': True}) if price_type=='retail' else (pid,qty,price_type, {'product_token': tokens[pid]} if pid in tokens else {'missing_product_token': True}) for pid,qty,price_type in sorted(legacy_requested)] if tokens else [(pid,qty) if price_type=='retail' else (pid,qty,price_type) for pid,qty,price_type in sorted(legacy_requested)])
+                    else:
+                        canonical_items=[(pid,qty,price_type,sold_price,{'product_token':tokens[pid]} if pid in tokens else {'missing_product_token':True}) for pid,qty,price_type,sold_price in sorted(requested)]
                     canonical = json.dumps([canonical_items, note], ensure_ascii=True, separators=(',', ':'))
                     request_hash = hashlib.sha256(canonical.encode('ascii')).hexdigest()
                     replay_key = (cid, user['id'], client_sale_id)
@@ -1599,10 +1625,10 @@ class Handler(BaseHTTPRequestHandler):
                         db.commit()
                         return self.send_data(200, {'id': prior['id'], 'total_cents': prior['total_cents'], 'replayed': True})
                 if client_sale_id is not None:
-                    for pid,qty,_price_type in requested:
+                    for pid,qty,_price_type,_sold_price in requested:
                         verify_product_token(db,cid,pid,tokens.get(pid))
                 stock=[]; total=0
-                for pid,qty,price_type in requested:
+                for pid,qty,price_type,sold_price in requested:
                     p=db.execute('''SELECT p.id,p.name,p.sku,p.quantity,CASE WHEN p.price_known=1 THEN p.price_cents ELSE NULL END AS price_cents,p.cost_price_cents,p.wholesale_price_cents,c.stock_value_cents
                         FROM products p LEFT JOIN product_costs c ON c.company_id=p.company_id AND c.product_id=p.id
                         WHERE p.id=? AND p.company_id=? AND p.archived=0''',(pid,cid)).fetchone()
@@ -1616,17 +1642,25 @@ class Handler(BaseHTTPRequestHandler):
                             if p['cost_price_cents'] < p['price_cents']:
                                 unit_price=(p['cost_price_cents']+p['price_cents'])//2
                         if unit_price is None or unit_price >= p['price_cents']: db.rollback(); raise APIError(409,'Wholesale price must be lower than the selling price. Check the cost price or enter a lower wholesale price.')
+                    reference_price=unit_price
+                    if sold_price is not None:
+                        if sold_price > unit_price:
+                            db.rollback(); raise APIError(400,'Sold price cannot be higher than the selected retail or wholesale price.')
+                        if sold_price < unit_price and not note:
+                            db.rollback(); raise APIError(400,'Add a note explaining the discount before saving this sale.')
+                        unit_price=sold_price
                     total+=unit_price*qty
                     if total>9223372036854775807: db.rollback(); raise APIError(400,'Sale total too large')
-                    stock.append((p,qty,unit_price))
+                    discount=(reference_price-unit_price)*qty
+                    stock.append((p,qty,unit_price,p['price_cents'],reference_price,price_type,discount))
                 sid=db.execute('INSERT INTO sales(company_id,total_cents,created_by,note) VALUES(?,?,?,?)',(cid,total,user['name'],note)).lastrowid
-                for p,qty,unit_price in stock:
+                for p,qty,unit_price,original_price,reference_price,price_type,discount in stock:
                     after=p['quantity']-qty
                     value=stock_value(db,cid,p['id'],p['quantity'])
                     cost=round_ratio(value*qty,p['quantity']) if value is not None else None
                     save_stock_value(db,cid,p['id'], 0 if after == 0 else (value-cost if cost is not None else None))
                     db.execute('UPDATE products SET quantity=? WHERE id=? AND company_id=?',(after,p['id'],cid))
-                    item_id=db.execute('INSERT INTO sale_items(company_id,sale_id,product_id,name,sku,quantity,unit_price_cents) VALUES(?,?,?,?,?,?,?)',(cid,sid,p['id'],p['name'],p['sku'],qty,unit_price)).lastrowid
+                    item_id=db.execute('INSERT INTO sale_items(company_id,sale_id,product_id,name,sku,quantity,unit_price_cents,original_price_cents,reference_price_cents,price_type,discount_cents) VALUES(?,?,?,?,?,?,?,?,?,?,?)',(cid,sid,p['id'],p['name'],p['sku'],qty,unit_price,original_price,reference_price,price_type,discount)).lastrowid
                     db.execute('INSERT INTO sale_item_costs(company_id,sale_item_id,cost_total_cents) VALUES(?,?,?)',(cid,item_id,cost))
                     db.execute('INSERT INTO movements(company_id,product_id,name,sku,delta,quantity_after,reason) VALUES(?,?,?,?,?,?,?)',(cid,p['id'],p['name'],p['sku'],-qty,after,'Sale #'+str(sid)))
                 response = {'id': sid, 'total_cents': total}

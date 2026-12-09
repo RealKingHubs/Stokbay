@@ -203,6 +203,8 @@ class RankedProduct:
     revenue_cents: int = 0
     known_cost_cents: int = 0
     unknown_cost_units: int = 0
+    discount_cents: int = 0
+    unknown_discount_units: int = 0
 
     @property
     def cost_total_cents(self):
@@ -231,6 +233,12 @@ class CompanyReport:
     inventory_cents: int = 0
     inventory_value_unknown: bool = False
     low_stock: list = field(default_factory=list)
+    known_discount_cents: int = 0
+    unknown_discount_units: int = 0
+
+    @property
+    def discount_cents(self):
+        return None if self.unknown_discount_units else self.known_discount_cents
 
     @property
     def total_cost_cents(self):
@@ -258,12 +266,16 @@ def report_detail(report):
             {'name': p.name, 'sku': p.sku, 'units': p.units,
              'revenue_cents': p.revenue_cents, 'cost_total_cents': p.cost_total_cents,
              'gross_profit_cents': p.gross_profit_cents,
-             'unknown_cost_units': p.unknown_cost_units}
+             'unknown_cost_units': p.unknown_cost_units,
+             'discount_cents': None if p.unknown_discount_units else p.discount_cents,
+             'unknown_discount_units': p.unknown_discount_units}
             for p in report.product_summary
         ],
         'total_cost_cents': report.total_cost_cents,
         'gross_profit_cents': report.gross_profit_cents,
         'unknown_cost_units': report.unknown_cost_units,
+        'discount_cents': report.discount_cents,
+        'unknown_discount_units': report.unknown_discount_units,
     }
 
 
@@ -290,6 +302,8 @@ def read_reports(db, week, company_id=None, generated_at=None):
         cost_join = ("LEFT JOIN sale_item_costs AS c ON c.sale_item_id=i.id AND c.company_id=i.company_id"
                      if costs_available else "")
         cost_column = 'c.cost_total_cents' if costs_available else 'NULL'
+        item_columns = {row[1] for row in db.execute('PRAGMA table_info(sale_items)')}
+        discount_column = 'i.discount_cents' if 'discount_cents' in item_columns else 'NULL'
         for company_id, name in companies:
             recipients = [] if company_id_filter else db.execute('''
                 SELECT u.id, u.email FROM company_memberships AS m
@@ -311,8 +325,8 @@ def read_reports(db, week, company_id=None, generated_at=None):
                 report.sale_count += 1
                 report.sales_cents += total_cents
             ranks = {}
-            for product_id, prod, sku, units, price, cost in db.execute(f'''
-                SELECT i.product_id, i.name, i.sku, i.quantity, i.unit_price_cents, {cost_column}
+            for product_id, prod, sku, units, price, cost, discount in db.execute(f'''
+                SELECT i.product_id, i.name, i.sku, i.quantity, i.unit_price_cents, {cost_column}, {discount_column}
                 FROM sales AS s JOIN sale_items AS i
                     ON i.sale_id=s.id AND i.company_id=s.company_id
                 {cost_join}
@@ -334,6 +348,12 @@ def read_reports(db, week, company_id=None, generated_at=None):
                 else:
                     rank.known_cost_cents += cost
                     report.known_cost_cents += cost
+                if discount is None:
+                    rank.unknown_discount_units += units
+                    report.unknown_discount_units += units
+                else:
+                    rank.discount_cents += discount
+                    report.known_discount_cents += discount
             report.product_summary = sorted(ranks.values(), key=lambda p: (p.sku, p.name))
             report.top_units = sorted(ranks.values(), key=lambda p: (-p.units, p.sku, p.name))[:TOP_LIMIT]
             report.top_revenue = sorted(ranks.values(), key=lambda p: (-p.revenue_cents, p.sku, p.name))[:TOP_LIMIT]
@@ -368,6 +388,8 @@ def render_report(report, week, generated_at, currency=None):
         f'Sales period: from {week.start} 00:00 up to, but not including, {week.end} 00:00 [{week.zone.key}]',
         '',
         f'Sales total: {money(report.sales_cents)}',
+        f'Discounts given: {"Unknown" if report.discount_cents is None else money(report.discount_cents)}',
+        f'Sales before discounts: {"Unknown" if report.discount_cents is None else money(report.sales_cents + report.discount_cents)}',
         f'Sale count: {report.sale_count:,}',
         f'Items sold: {report.units_sold:,}',
         f'Average sale value: {money(report.average_sale_cents) if report.sale_count else "N/A (no sales)"}',
@@ -388,14 +410,16 @@ def render_report(report, week, generated_at, currency=None):
         lines.append(f'- {p.name} ({p.sku}): {p.units:,} items; {money(p.revenue_cents)} sales; '
                      f'{cost_money(p.cost_total_cents)} cost of items sold; '
                      f'{cost_money(p.gross_profit_cents)} gross profit/loss; '
-                     f'{p.unknown_cost_units:,} items with unknown cost')
+                     f'{p.unknown_cost_units:,} items with unknown cost; '
+                     f'{cost_money(None if p.unknown_discount_units else p.discount_cents)} discounts given')
     if not report.product_summary:
         lines.append('- No products sold.')
     product_revenue = sum(p.revenue_cents for p in report.product_summary)
     lines.append(f'Totals: {report.units_sold:,} items; {money(product_revenue)} sales; '
                  f'{cost_money(report.total_cost_cents)} cost of items sold; '
                  f'{cost_money(report.gross_profit_cents)} gross profit/loss; '
-                 f'{report.unknown_cost_units:,} items with unknown cost')
+                 f'{report.unknown_cost_units:,} items with unknown cost; '
+                 f'{"Unknown" if report.discount_cents is None else money(report.discount_cents)} discounts given')
     if report.unknown_cost_units:
         lines.append(f'Known cost of items sold only: {money(report.known_cost_cents)}; '
                      'total cost of items sold and gross profit/loss remain unknown.')

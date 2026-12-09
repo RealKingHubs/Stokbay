@@ -24,7 +24,7 @@ window.stockroomOffline = (() => {
         };
       };
       request.onerror = () => reject(request.error);
-      request.onblocked = () => reject(new Error('Close other Stockroom tabs and reload to enable storage.'));
+      request.onblocked = () => reject(new Error('Close other Stocbay tabs and reload to enable storage.'));
       request.onsuccess = () => {
         const db = request.result;
         db.onversionchange = () => { db.close(); opening = null; };

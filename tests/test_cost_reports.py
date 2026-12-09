@@ -37,9 +37,9 @@ class CostReportTests(unittest.TestCase):
             VALUES (?,?,?,?,'x','x','owner',0)''',
             [(1,1,'A','a@example.invalid'), (2,2,'B','b@example.invalid')])
         for i in range(1, 8):
-            self.db.execute('INSERT INTO products VALUES (?,?,?,?,?,?,?,?)',
+            self.db.execute('INSERT INTO products (id,company_id,name,sku,category,price_cents,quantity,reorder_level) VALUES (?,?,?,?,?,?,?,?)',
                             (i, 1, f'Current {i}', f'SKU{i}', '', 100, 4, 1))
-        self.db.execute('INSERT INTO products VALUES (8,2,\'Beta private\',\'SKU1\',\'\',100,4,1)')
+        self.db.execute('INSERT INTO products (id,company_id,name,sku,category,price_cents,quantity,reorder_level) VALUES (8,2,\'Beta private\',\'SKU1\',\'\',100,4,1)')
         self.zone = ZoneInfo('Africa/Lagos')
         self.week = reports.Week(date(2025, 1, 6), date(2025, 1, 13), self.zone)
         self.month = reports.Month(date(2025, 1, 1), date(2025, 2, 1), self.zone)
@@ -73,7 +73,8 @@ class CostReportTests(unittest.TestCase):
         products = {p['sku']: p for p in detail['product_summary']}
         self.assertEqual(products['NEW'], {'name':'Sold name', 'sku':'NEW', 'units':5,
                          'revenue_cents':499, 'cost_total_cents':None,
-                         'gross_profit_cents':None, 'unknown_cost_units':3})
+                         'gross_profit_cents':None, 'unknown_cost_units':3,
+                         'discount_cents':None, 'unknown_discount_units':5})
         self.assertIsNone(products['B']['cost_total_cents'])
         self.assertEqual(products['C']['cost_total_cents'], 0)
         self.assertEqual(products['C']['gross_profit_cents'], 20)
@@ -157,10 +158,27 @@ class CostReportTests(unittest.TestCase):
             self.assertIn('Totals: 7 items; 7.00 sales; 3.50 cost of items sold; 3.50 gross profit/loss', body)
             self.assertIn('excludes other expenses', body)
 
+    def test_discount_totals_are_explicit_and_legacy_discount_is_unknown(self):
+        self.sale(1, 1, 1, 'Discounted', 'D', 2, 900, 600)
+        item_id = self.db.execute('SELECT id FROM sale_items WHERE sale_id=1').fetchone()[0]
+        self.db.execute('UPDATE sale_items SET reference_price_cents=1000,price_type="retail",discount_cents=200 WHERE id=?',(item_id,))
+        self.sale(2, 1, 2, 'Legacy', 'L', 1, 500, 300)
+        report = self.read()
+        detail = reports.report_detail(report)
+        self.assertIsNone(detail['discount_cents'])
+        self.assertEqual(report.known_discount_cents, 200)
+        self.assertEqual(detail['unknown_discount_units'], 1)
+        self.assertIsNone(detail['discount_cents'])
+        self.assertIsNone(next(p for p in detail['product_summary'] if p['sku']=='L')['discount_cents'])
+        _, body = reports.render_report(report, self.week, self.now)
+        self.assertIn('Discounts given: Unknown', body)
+        self.assertIn('Sales before discounts: Unknown', body)
+
     def test_no_sales_has_zero_totals_not_unknown(self):
         detail = reports.report_detail(self.read())
         self.assertEqual(detail, {'product_summary':[], 'total_cost_cents':0,
-                                  'gross_profit_cents':0, 'unknown_cost_units':0})
+                                  'gross_profit_cents':0, 'unknown_cost_units':0,
+                                  'discount_cents':0, 'unknown_discount_units':0})
 
 
 if __name__ == '__main__':

@@ -49,7 +49,8 @@ def _rows(company_id, company_name, products, sales):
                   "price_cents", "quantity", "reorder_level", "average_purchase_cost_cents", "stock_value_at_cost_cents"]]
     sales_rows = [["company_id", "company_name", "sale_id", "created_at",
                    "total_cents", "created_by", "item_name", "item_sku",
-                   "item_quantity", "unit_price_cents", "item_cost_cents", "item_gross_profit_cents"]]
+                   "item_quantity", "price_type", "unit_price_cents", "original_retail_price_cents",
+                   "reference_price_cents", "discount_cents", "sale_note", "item_cost_cents", "item_gross_profit_cents"]]
     for product in products:
         inventory.append([company_id, company_name, product["name"], product["sku"],
                           product["category"], product["price_cents"],
@@ -63,7 +64,12 @@ def _rows(company_id, company_name, products, sales):
                                sale["total_cents"], sale["created_by"],
                                item["name"] if item else "", item["sku"] if item else "",
                                item["quantity"] if item else "",
+                               item.get("price_type") or "" if item else "",
                                item["unit_price_cents"] if item else "",
+                               item.get("original_price_cents") if item and item.get("original_price_cents") is not None else "",
+                               item.get("reference_price_cents") if item and item.get("reference_price_cents") is not None else "",
+                               item.get("discount_cents") if item and item.get("discount_cents") is not None else "",
+                               sale.get("note", ""),
                                item.get("cost_total_cents") if item and item.get("cost_total_cents") is not None else "",
                                item.get("gross_profit_cents") if item and item.get("gross_profit_cents") is not None else ""])
     return inventory, sales_rows

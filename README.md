@@ -1,4 +1,4 @@
-# Stockroom — multi-company inventory & sales
+# Stocbay — multi-company inventory & sales
 
 A starter application for separate company workspaces. A company can register an owner account and invite teammates; the server scopes inventory, sales, users and activity to the signed-in company. It includes a Python API, SQLite persistence, user roles, transaction-safe sales, weighted-average purchase costing, offline sales and restocking, printable reports, optional scheduled weekly and monthly email reports and an optional one-way Google Sheets export.
 
@@ -10,7 +10,7 @@ GitHub Actions runs the Python backend suite, frontend contract checks and JavaS
 
 ```sh
 git remote add origin https://github.com/YOUR-ACCOUNT/YOUR-REPOSITORY.git
-git commit -m "Prepare Stockroom for GitHub CI and Render"
+git commit -m "Prepare Stocbay for GitHub CI and Render"
 git push -u origin main
 ```
 
@@ -21,13 +21,13 @@ If Git asks for an author identity, configure your own name and email with `git 
 You do not need to install libraries or run `pip install` for the inventory app.
 
 1. Install Python **3.9 or newer** from [python.org](https://www.python.org/downloads/windows/). In the installer, select **Add python.exe to PATH**.
-2. Open this project folder in File Explorer and double-click **`RUN_STOCKROOM.bat`**. Keep the black window open while using Stockroom.
+2. Open this project folder in File Explorer and double-click **`RUN_STOCKROOM.bat`**. Keep the black window open while using Stocbay.
 3. If Windows asks which app to use, right-click the file and choose **Open**. If SmartScreen appears, choose **More info → Run anyway** only when you trust the copy of this project.
 4. Open **http://127.0.0.1:8000** in your browser. Choose **Create a workspace** and register your company and first owner. Passwords need at least 6 characters.
 5. Add products, record sales and create teammate accounts from **Team**.
-6. To stop Stockroom, click the black window and press **Ctrl+C**.
+6. To stop Stocbay, click the black window and press **Ctrl+C**.
 
-If the browser says it cannot connect, make sure the black window is still open. If it shows a Python error, copy the full error message and ask a developer for help. If port 8000 is already in use, close the other Stockroom window first.
+If the browser says it cannot connect, make sure the black window is still open. If it shows a Python error, copy the full error message and ask a developer for help. If port 8000 is already in use, close the other Stocbay window first.
 
 ### Account, businesses and billing
 
@@ -58,10 +58,10 @@ An owner creates teammate accounts with initial passwords and may change the rol
 - Prices use integer hundredths (shown without a currency symbol). Agree on one currency per company; no currency conversion or company currency settings are included.
 - When creating a product, **How many items do you have now?** means how many items you have now. **How much will you sell each item for?** means what you charge for one item; **purchase cost per unit** means what you paid for one item. Enter the purchase cost if you know it. Every positive restock asks for the purchase cost per item. Zero is allowed if the item cost nothing; an unknown cost is different from zero.
 - **Moving weighted average:** the server combines the total cost of the existing stock and the new restock, then divides by total units. It assigns a proportionate cost to each sale and keeps the remaining cost with the remaining stock. Rounding is performed in integer hundredths and the full residual is allocated when the last units are sold.
-- Record a sale with one or more products. The server uses current prices, checks available quantities and saves the sale and all stock changes in one transaction. Historical item names, selling prices and allocated purchase costs are snapshotted when the server confirms each sale.
+- Record a sale with one or more products. Enter a per-item discount to calculate the final sold price automatically, or enter the final sold price directly. Add a required note for discounts. The server checks the price and available quantities, then saves the sold price, reference price, discount, and stock changes in one transaction. Sale history and reports show net sales after discount.
 - Products with recorded sales cannot be deleted. Deleting an eligible product also deletes its stock activity history, after confirmation.
 - **Show stock as low when this many items are left** means the number of items left at which the dashboard marks a product as low. The product is included under **Needs attention** when the number left is at or below that number; at zero its status is **Out of stock**. **Estimated stock** is the number of items the device thinks you have now, and may be wrong until devices sync. This dashboard flag does not send a push notification or a low-stock email. Optional scheduled report emails can include low-stock products. Activity shows the latest 100 stock movements.
-- Sales are records, **not payment processing**; returns, refunds, taxes, discounts, purchase orders and invoice printing are not implemented.
+- Sales are records, **not payment processing**; returns, refunds, taxes, purchase orders and invoice printing are not implemented.
 - Export inventory CSV from the interface. The optional **Export to Sheets** button writes a company snapshot to an operator-configured spreadsheet; see `RUNBOOK.md`.
 - Owners and managers can import products from CSV or Excel spreadsheets. Header synonyms are mapped to product fields; existing SKUs are skipped, wrapped names are normalized, and stable SKUs are generated for blank or repeated model values. Blank prices and costs remain unknown for later editing, and purchase cost is never used as selling price. The inventory CSV export can be imported directly, including its cost columns.
 - Owners can delete a whole product catalog in one action after typing the exact business name and acknowledging permanent deletion. Catalogs with products linked to confirmed sales are protected; sales history is preserved.

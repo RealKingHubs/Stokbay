@@ -97,6 +97,21 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(self.a.request('GET','/api/sales')[1][0]['items'][0]['unit_price_cents'],125)
         app.init_db()
         self.assertEqual(len(self.a.request('GET','/api/sales')[1]),1)
+    def test_discounted_sale_records_net_revenue_reference_and_note(self):
+        self.register(self.a,'discount@example.com'); _,product,_=self.product(self.a,'Discounted',4)
+        pid=product['id']
+        status,error,_=self.a.request('POST','/api/sales',{'items':[{'product_id':pid,'quantity':2,'unit_price_cents':100}]})
+        self.assertEqual(status,400)
+        status,sale,_=self.a.request('POST','/api/sales',{'items':[{'product_id':pid,'quantity':2,'price_type':'retail','unit_price_cents':100}],'note':'Approved customer discount'})
+        self.assertEqual(status,201); self.assertEqual(sale['total_cents'],200)
+        recorded=self.a.request('GET','/api/sales')[1][0]
+        self.assertEqual(recorded['total_cents'],200)
+        self.assertEqual(recorded['note'],'Approved customer discount')
+        item=recorded['items'][0]
+        self.assertEqual(item['unit_price_cents'],100)
+        self.assertEqual(item['original_price_cents'],125)
+        self.assertEqual(item['reference_price_cents'],125)
+        self.assertEqual(item['discount_cents'],50)
     def test_concurrent_sales_cannot_oversell(self):
         self.register(self.a,'a@example.com'); _,product,_=self.product(self.a,'Race',5)
         self.b.request('POST','/api/login',{'email':'a@example.com','password':'password12345'})

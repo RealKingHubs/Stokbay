@@ -61,7 +61,7 @@ async function request(path, {method = 'GET', headers = {}, body, timeout = 1200
   try {
     return await fetch(path, {method, headers:{...(body === undefined || multipart ? {} : {'Content-Type':'application/json'}), ...headers}, credentials:'same-origin', cache:'no-store', redirect:'error', signal:controller.signal, ...(body === undefined ? {} : {body:multipart ? body : JSON.stringify(body)})});
   } catch {
-    const error = new Error('Couldn’t reach Stockroom. Check your connection and try again.'); error.transport = true; throw error;
+    const error = new Error('Couldn’t reach Stocbay. Check your connection and try again.'); error.transport = true; throw error;
   } finally { clearTimeout(timer); }
 }
 async function responseData(response) { try { return await response.json(); } catch { return null; } }
@@ -493,7 +493,7 @@ function renderProducts() {
 }
 function renderSales() {
   if (state.errors.sales) return void ($('#sales-list').innerHTML = failed('sales'));
-  $('#sales-list').innerHTML = state.sales.length ? state.sales.map(s => `<article class="sale-card"><div class="sale-card-head"><div class="sale-heading-main"><div class="sale-heading-meta"><strong>Sale #${esc(s.id)}</strong><span class="badge sale-date">${esc(date(s.created_at))}</span></div><span class="subline">Recorded by ${esc(s.created_by)}</span></div><strong class="sale-total-amount">${money(s.total_cents)}</strong></div><ul class="sale-items">${(s.items || []).map(i => `<li><div class="sale-line-product"><strong>${number(i.quantity)} &times; ${esc(i.name)}</strong>${i.sku ? `<span>SKU: ${esc(i.sku)}</span>` : ''}</div><div class="sale-line-financial"><span><small>Cost</small><strong>${costMoney(i.cost_total_cents)}</strong></span><span><small>Profit</small><strong>${profitMoney(i.gross_profit_cents)}</strong></span></div></li>`).join('')}</ul></article>`).join('') : '<div class="empty"><strong>No sales yet.</strong>Sales will appear here.</div>';
+  $('#sales-list').innerHTML = state.sales.length ? state.sales.map(s => `<article class="sale-card"><div class="sale-card-head"><div class="sale-heading-main"><div class="sale-heading-meta"><strong>Sale #${esc(s.id)}</strong><span class="badge sale-date">${esc(date(s.created_at))}</span></div><span class="subline">Recorded by ${esc(s.created_by)}</span></div><strong class="sale-total-amount">${money(s.total_cents)}</strong></div>${s.note ? `<p class="sale-record-note">Note: ${esc(s.note)}</p>` : ''}<ul class="sale-items">${(s.items || []).map(i => `<li><div class="sale-line-product"><strong>${number(i.quantity)} &times; ${esc(i.name)}</strong>${i.sku ? `<span>SKU: ${esc(i.sku)}</span>` : ''}</div><div class="sale-line-financial"><span><small>Sold price / item (${esc(i.price_type||'not recorded')})</small><strong>${money(i.unit_price_cents)}</strong></span><span><small>Reference price / item</small><strong>${i.reference_price_cents == null ? 'Not recorded' : money(i.reference_price_cents)}</strong></span><span><small>Original retail price / item</small><strong>${i.original_price_cents == null ? 'Not recorded' : money(i.original_price_cents)}</strong></span><span><small>Discount on line</small><strong>${i.discount_cents == null ? 'Not recorded' : money(i.discount_cents)}</strong></span><span><small>Cost</small><strong>${costMoney(i.cost_total_cents)}</strong></span><span><small>Profit</small><strong>${profitMoney(i.gross_profit_cents)}</strong></span></div></li>`).join('')}</ul></article>`).join('') : '<div class="empty"><strong>No sales yet.</strong>Sales will appear here.</div>';
 }
 function renderTeam() { if (!isOwner()) return; $('#team-count').textContent = state.users.length ? number(state.users.length) : ''; if (state.errors.users) return void ($('#team-list').innerHTML = failed('users')); $('#team-list').innerHTML = state.users.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>${state.users.map(u => `<tr><td class="product-name">${esc(u.name)}</td><td>${esc(u.email)}</td><td>${u.role === 'owner' ? '<span class="badge">Owner</span>' : `<label class="sr-only" for="role-${esc(u.id)}">Role for ${esc(u.name)}</label><select class="role-select" id="role-${esc(u.id)}" data-role-id="${esc(u.id)}">${['manager','staff','viewer'].map(r => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${cap(r)}</option>`).join('')}</select>`}</td><td>${u.role !== 'owner' ? `<div class="row-actions"><button class="destructive" data-action="disable-user" data-id="${esc(u.id)}">Disable</button></div>` : '—'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty"><strong>No teammates yet.</strong>Add a teammate to get started.</div>'; }
 function renderAll() { renderOverview(); renderProducts(); renderSales(); renderTeam(); renderSync(); }
@@ -613,7 +613,8 @@ $('#delete-all-products-form').addEventListener('submit',async event=>{
 });
 document.addEventListener('click', async event => { const retry = event.target.closest('[data-retry]'); if (retry) { retry.disabled = true; await refresh([retry.dataset.retry]); return; } const button = event.target.closest('[data-action]'); if (!button) return; const id = button.dataset.id; const p = findById(state.products,id); if (button.dataset.action === 'set-cost' && p && canManage()) setCostProduct(p); if (button.dataset.action === 'edit-product' && p && canManage()) editProduct(p); if (button.dataset.action === 'adjust' && p && canRestock()) adjustProduct(p); if (button.dataset.action === 'delete-product' && p && canManage()) { const hasSales=Number(p.sale_count)>0; const title=hasSales?'Delete product with sales?':'Delete product?'; const message=hasSales?`Remove ${p.name} from Products? Its confirmed sales and stock movement history will be retained for records and reports. It will no longer be available to sell. Sync this device and other devices first; pending offline changes may not sync after deletion.`:`Delete ${p.name}? This also removes its stock movement history. Sync other devices first.`; confirmAction(title,message,async()=>{await api(`/api/products/${encodeURIComponent(id)}`,{method:'DELETE',body:{confirm_sales:hasSales}});await refresh(['products','movements']);notify(hasSales?'Product removed from Products. Sales history was preserved.':'Product deleted.');},hasSales?'Delete from Products':'Delete product'); } if (button.dataset.action === 'disable-user' && isOwner()) { const u = findById(state.users,id); if (u && u.role !== 'owner') confirmAction('Disable teammate?', `${u.name} will lose access to this workspace.`, async () => { await api(`/api/users/${encodeURIComponent(id)}/disable`,{method:'POST'}); await refresh(['users']); notify('Teammate disabled.'); },'Disable access'); } });
 $('#add-user').addEventListener('click', () => { if (!isOwner()) return; $('#user-form').reset(); openDialog('user-dialog'); });
-$('#user-form').addEventListener('submit', async event => { event.preventDefault(); const f = event.currentTarget; if (!f.reportValidity()) return; const body = {name:f.elements.name.value.trim(),email:f.elements.email.value.trim(),password:f.elements.password.value,role:f.elements.role.value}; if (!body.name) return formError(f,'Enter a name.'); const b = $('button[type=submit]',f); setBusy(b,true); formError(f); try { await api('/api/users',{method:'POST',body}); $('#user-dialog').close(); await refresh(['users']); notify('Teammate added.'); } catch (error) { formError(f,error.message); } finally { setBusy(b,false); } });
+$('#user-form').addEventListener('input', () => formError($('#user-form')));
+$('#user-form').addEventListener('submit', async event => { event.preventDefault(); const f = event.currentTarget; if (!f.reportValidity()) return; const body = {name:f.elements.name.value.trim(),email:f.elements.email.value.trim(),password:f.elements.password.value,role:f.elements.role.value}; if (!body.name) return formError(f,'Enter a name.'); if (body.password && (body.password.length < 6 || body.password.length > 256)) return formError(f,'Password must be 6 to 256 characters'); const b = $('button[type=submit]',f); setBusy(b,true); formError(f); try { await api('/api/users',{method:'POST',body}); $('#user-dialog').close(); await refresh(['users']); notify('Teammate added.'); } catch (error) { formError(f,error.message); } finally { setBusy(b,false); } });
 $('#team-list').addEventListener('change', async event => { const el = event.target.closest('[data-role-id]'); if (!el || !isOwner()) return; const user = findById(state.users,el.dataset.roleId); if (!user) return; el.disabled = true; try { await api(`/api/users/${encodeURIComponent(user.id)}/role`,{method:'POST',body:{role:el.value}}); await refresh(['users']); notify('Role updated.'); } catch (error) { el.value = user.role; notify(error.message); } finally { el.disabled = false; } });
 $('#sheets-export').addEventListener('click', async event => { const b = event.currentTarget; setBusy(b,true,'Exporting…'); try { await api('/api/sheets/export',{method:'POST'}); notify('Export to Sheets completed.'); } catch (error) { notify(error.message); } finally { setBusy(b,false); } });
 
@@ -645,7 +646,15 @@ function renderSync() {
   $('#queued-sales-heading').hidden = !device.queue.length && device.storage;
   const markup = device.queue.length ? device.queue.map(entry => {
     const restock = entry.type === 'restock';
-    const lines = restock ? `<li>${esc(queueProductName(entry.product_id,entry.body.product_token,entry.product_snapshot))} · +${number(entry.body.delta)} · Cost price: ${entry.body.purchase_cost_cents == null ? 'keep saved price (if known)' : costMoney(entry.body.purchase_cost_cents)}</li>` : (entry.body.items || []).map((item,index) => `<li>${esc(queueProductName(item.product_id,item.product_token,entry.item_snapshots?.[index]))} · −${number(item.quantity)}</li>`).join('');
+    const lines = restock
+      ? `<li>${esc(queueProductName(entry.product_id,entry.body.product_token,entry.product_snapshot))} ? +${number(entry.body.delta)} ? Cost price: ${entry.body.purchase_cost_cents == null ? 'keep saved price (if known)' : costMoney(entry.body.purchase_cost_cents)}</li>`
+      : (entry.body.items || []).map((item,index) => {
+          const snapshot=entry.item_snapshots?.[index]||{};
+          const reference=snapshot.reference_price_cents;
+          const discount=Number.isSafeInteger(item.unit_price_cents)&&Number.isSafeInteger(reference)?(reference-item.unit_price_cents)*item.quantity:null;
+          const prices=Number.isSafeInteger(item.unit_price_cents) ? ` | Sold ${money(item.unit_price_cents)} each | Reference ${reference==null?'Unknown':`${money(reference)} each`} | Discount ${discount==null?'Unknown':money(discount)}` : '';
+          return `<li>${esc(queueProductName(item.product_id,item.product_token,snapshot))} - ${number(item.quantity)} sold${prices}</li>`;
+        }).join('');
     return `<article class="sale-card queued-sale"><div class="sale-card-head"><div><strong>${restock ? 'Restock' : 'Sale'}</strong><span class="subline">${esc(date(new Date(entry.at).toISOString()))} · Ref ${esc(entry.id.slice(0,8))}</span></div><span class="badge ${entry.status === 'blocked' ? 'blocked' : ''}">${entry.status === 'blocked' ? 'Blocked' : 'Pending'}</span></div><ul>${lines}</ul>${entry.body.note || entry.body.reason ? `<p>${esc(entry.body.note || entry.body.reason)}</p>` : ''}${entry.status === 'blocked' ? `<p><strong>Not confirmed:</strong> ${esc(entry.reason)}</p><button class="text-button" type="button" data-discard="${esc(entry.id)}">Discard blocked ${restock ? 'restock' : 'sale'}</button>` : ''}</article>`;
   }).join('') : device.storage ? '<div class="queue-clear"><span aria-hidden="true">&#10003;</span><strong>All local changes synced</strong><span>0 pending, 0 blocked</span></div>' : '<div class="empty">The local change queue is unavailable right now.</div>';
   if (lastQueueMarkup !== markup) { $('#queued-sales').innerHTML = markup; lastQueueMarkup = markup; }
@@ -775,7 +784,7 @@ $('#csv-export').addEventListener('click', async () => {
     const blob = await response.blob();
     if ((await verified(ctx)).csrf_token !== session.csrf_token) throw stale();
     const url = URL.createObjectURL(blob);
-    const link = document.createElement('a'); link.href = url; link.download = 'stockroom-inventory.csv'; link.click();
+    const link = document.createElement('a'); link.href = url; link.download = 'stocbay-inventory.csv'; link.click();
     setTimeout(() => URL.revokeObjectURL(url),1000);
   } catch (error) { if (current(ctx)) notify(error.message); }
 });
@@ -870,6 +879,46 @@ function salePriceOptions(product,selected='retail') {
   const wholesale=product?.effective_wholesale_price_cents ?? product?.calculated_wholesale_price_cents;
   return `<option value="retail" ${selected==='retail'?'selected':''} ${product?.price_cents == null && selected!=='retail' ? 'disabled' : ''}>Retail${product?.price_cents == null ? ' · price unavailable' : ` · ${money(product.price_cents)}`}</option><option value="wholesale" ${selected==='wholesale'?'selected':''} ${wholesale == null && selected!=='wholesale' ? 'disabled title="Add a cost price or wholesale price first"' : ''}>Wholesale${wholesale == null ? ' · price unavailable' : ` · ${money(wholesale)}`}</option>`;
 }
+function baseSalePrice(row,product=findById(state.products,$('.sale-product',row)?.value)) {
+  return $('.sale-price-type',row)?.value==='wholesale'
+    ? (product?.effective_wholesale_price_cents ?? product?.calculated_wholesale_price_cents ?? product?.wholesale_price_cents)
+    : product?.price_cents;
+}
+function priceInputValue(cents) {
+  return cents == null ? '' : `${Math.floor(cents/100)}.${String(cents%100).padStart(2,'0')}`;
+}
+function syncSaleDiscountFromSoldPrice(row) {
+  const base=baseSalePrice(row),sold=parsePrice($('.sale-sold-price',row)?.value),discount=$('.sale-discount',row);
+  if(!discount)return;
+  discount.setCustomValidity('');
+  if(Number.isSafeInteger(base)&&Number.isSafeInteger(sold)&&sold<=base) discount.value=priceInputValue(base-sold);
+  else if(Number.isSafeInteger(base)&&Number.isSafeInteger(sold)&&sold>base) discount.value='';
+  updateSaleTotal();
+}
+function syncSaleSoldPriceFromDiscount(row) {
+  const base=baseSalePrice(row),discountInput=$('.sale-discount',row),discount=parsePrice(discountInput?.value||'0');
+  if(!discountInput)return;
+  discountInput.setCustomValidity('');
+  if(!Number.isSafeInteger(base))return updateSaleTotal();
+  if(!Number.isSafeInteger(discount)||discount<0||discount>base){
+    discountInput.setCustomValidity('Discount cannot exceed the selected price.');
+    $('.sale-sold-price',row).value='';
+  } else $('.sale-sold-price',row).value=priceInputValue(base-discount);
+  updateSaleTotal();
+}
+function updateSaleNoteRequirement() {
+  const discounted=$$('.sale-row',$('#sale-items')).some(row=>{
+    const base=baseSalePrice(row),sold=parsePrice($('.sale-sold-price',row)?.value);
+    return Number.isSafeInteger(base)&&Number.isSafeInteger(sold)&&sold<base;
+  });
+  const note=$('#sale-form').elements.note;
+  note.required=discounted;
+  $('#sale-note-requirement').textContent=discounted?'Required for discount':'Optional';
+  $('#sale-note-hint').textContent=discounted
+    ? 'A note is required to explain the discounted price.'
+    : 'A note is required if you sell below the selected retail or wholesale price.';
+  $('#sale-note-hint').classList.toggle('sale-discount-hint',discounted);
+}
 function updateSalePriceType(row) {
   const select=$('.sale-price-type',row), product=findById(state.products,$('.sale-product',row).value), previous=select.value || 'retail';
   select.innerHTML=salePriceOptions(product,previous);
@@ -894,7 +943,7 @@ function addSaleRow(line = {}) {
   if (container.children.length >= 100) { notify('A sale can have up to 100 products.'); return false; }
   const row = document.createElement('div'); row.className = 'sale-row';
   const index = Math.random().toString(36).slice(2);
-  row.innerHTML = `<label for="sale-product-${index}">Product<select id="sale-product-${index}" class="sale-product" required>${saleOptions(line.product || '')}</select></label><label for="sale-price-type-${index}">Price type<select id="sale-price-type-${index}" class="sale-price-type">${salePriceOptions(null,line.price_type || 'retail')}</select></label><label for="sale-qty-${index}">Quantity<input id="sale-qty-${index}" class="sale-qty" type="number" min="1" max="1000000000" step="1" value="1" required><span class="sale-stock-message" role="status" aria-live="polite"></span></label><button type="button" class="icon-button remove-line" aria-label="Remove product">×</button>`;
+  row.innerHTML = `<label class="sale-product-label" for="sale-product-${index}">Product<select id="sale-product-${index}" class="sale-product" required>${saleOptions(line.product || '')}</select></label><label class="sale-price-type-label" for="sale-price-type-${index}">Price type<select id="sale-price-type-${index}" class="sale-price-type">${salePriceOptions(null,line.price_type || 'retail')}</select></label><label class="sale-sold-price-label" for="sale-sold-price-${index}">Sold price / item<input id="sale-sold-price-${index}" class="sale-sold-price" type="number" min="0" max="10000000" step="0.01" required placeholder="0.00"></label><label class="sale-discount-label" for="sale-discount-${index}">Discount / item<input id="sale-discount-${index}" class="sale-discount" type="number" min="0" max="10000000" step="0.01" value="0.00" placeholder="0.00"><span class="field-hint">Updates sold price</span></label><label class="sale-qty-label" for="sale-qty-${index}">Quantity<input id="sale-qty-${index}" class="sale-qty" type="number" min="1" max="1000000000" step="1" value="1" required><span class="sale-stock-message" role="status" aria-live="polite"></span></label><button type="button" class="icon-button remove-line" aria-label="Remove product">×</button>`;
   const select = $('.sale-product',row);
   const product = findById(state.products,line.product);
   if (line.product && sameProduct(product,line.product_token)) {
@@ -908,6 +957,8 @@ function addSaleRow(line = {}) {
   $('.sale-qty',row).value = line.quantity ?? '1';
   container.append(row);
   updateSalePriceType(row);
+  $('.sale-sold-price',row).value=line.sold_price ?? priceInputValue(baseSalePrice(row,product));
+  syncSaleDiscountFromSoldPrice(row);
   updateSaleStock(row);
   return true;
 }
@@ -929,12 +980,12 @@ function updateSaleTotal() {
   $$('.sale-row', $('#sale-items')).forEach(row => {
     const product = findById(state.products,$('.sale-product',row).value);
     const qty = Number($('.sale-qty',row).value);
-    const wholesale=$('.sale-price-type',row).value==='wholesale';
-    const price=wholesale ? (product?.effective_wholesale_price_cents ?? product?.calculated_wholesale_price_cents) : product?.price_cents;
-    if (!sameProduct(product,row.dataset.productToken) || price == null || !Number.isFinite(Number(price))) missing = true;
-    else if (qty > 0 && Number.isFinite(qty)) total += Number(price) * qty;
+    const price=parsePrice($('.sale-sold-price',row).value);
+    if (!sameProduct(product,row.dataset.productToken) || !Number.isSafeInteger(price) || price<0) missing = true;
+    else if (qty > 0 && Number.isFinite(qty)) total += price * qty;
   });
   $('#sale-total').textContent = missing ? 'Unknown' : money(total);
+  updateSaleNoteRequirement();
 }
 function saveDraft() {
   updateSaleTotal();
@@ -945,7 +996,7 @@ function saveDraft() {
     $('#draft-status').textContent = 'Draft preserved. Reconnect and update the product list, then choose changed or missing products again before saving.';
     return;
   }
-  const cart = {lines:rows.map(row => ({product:$('.sale-product',row).value,product_token:row.dataset.productToken || '',quantity:$('.sale-qty',row).value,price_type:$('.sale-price-type',row).value || 'retail'})), note:$('#sale-form').elements.note.value};
+  const cart = {lines:rows.map(row => ({product:$('.sale-product',row).value,product_token:row.dataset.productToken || '',quantity:$('.sale-qty',row).value,price_type:$('.sale-price-type',row).value || 'retail',sold_price:$('.sale-sold-price',row).value})), note:$('#sale-form').elements.note.value};
   const seq = ++edit.seq;
   $('#draft-status').textContent = 'Saving draft on this device…';
   edit.tail = edit.tail.then(async () => {
@@ -988,7 +1039,7 @@ $('#sale-items').addEventListener('click',event => {
   if ($('#sale-items').children.length === 1) return notify('A sale needs at least one product.');
   button.closest('.sale-row').remove(); saveDraft();
 });
-$('#sale-form').addEventListener('input', event => { if (event.target.matches('[name="note"]')) saveDraft(); });
+$('#sale-form').addEventListener('input', event => { if (event.target.matches('[name="note"]')) { updateSaleNoteRequirement(); saveDraft(); } });
 $('#sale-product-search').addEventListener('input',()=>{
   for (const row of $$('.sale-row',$('#sale-items'))) {
     const select=$('.sale-product',row), selected=select.value;
@@ -998,7 +1049,7 @@ $('#sale-product-search').addEventListener('input',()=>{
 });
 $('#sale-items').addEventListener('change', event => {
   const priceType=event.target.closest('.sale-price-type');
-  if(priceType){updateSaleTotal();saveDraft();return;}
+  if(priceType){const row=priceType.closest('.sale-row');$('.sale-sold-price',row).value=priceInputValue(baseSalePrice(row));$('.sale-discount',row).value='0.00';syncSaleDiscountFromSoldPrice(row);saveDraft();return;}
   const select = event.target.closest('.sale-product'); if (!select) return;
   const row = select.closest('.sale-row'), product = findById(state.products,select.value);
   if (row.dataset.legacy && (!device.online || !device.verifiedCatalog)) {
@@ -1010,25 +1061,30 @@ $('#sale-items').addEventListener('change', event => {
   row.dataset.productToken = product?.product_token || '';
   if (select.value) { delete row.dataset.unresolved; delete row.dataset.legacy; }
   updateSalePriceType(row);
+  $('.sale-sold-price',row).value=priceInputValue(baseSalePrice(row,product));
+  $('.sale-discount',row).value='0.00';
+  syncSaleDiscountFromSoldPrice(row);
   updateSaleStock(row);
+  updateSaleTotal();
   saveDraft();
 });
 $('#sale-items').addEventListener('input',event=>{
-  const quantity=event.target.closest('.sale-qty'); if (!quantity) return;
-  updateSaleStock(quantity.closest('.sale-row')); updateSaleTotal(); saveDraft();
+  const quantity=event.target.closest('.sale-qty');
+  if(quantity) updateSaleStock(quantity.closest('.sale-row'));
+  const soldInput=event.target.closest('.sale-sold-price'),discountInput=event.target.closest('.sale-discount');
+  if(soldInput)syncSaleDiscountFromSoldPrice(soldInput.closest('.sale-row'));
+  if(discountInput)syncSaleSoldPriceFromDiscount(discountInput.closest('.sale-row'));
+  if(quantity||soldInput||discountInput){updateSaleTotal();saveDraft();}
 });
 $('#sale-dialog').addEventListener('cancel',event => { if (editor?.submitting) event.preventDefault(); });
 function showSaleReview(edit,items,snapshots,note){
-  const total=items.reduce((sum,line)=>{
-    const product=findById(state.products,line.product_id);
-    const price=line.price_type==='wholesale'?(product?.wholesale_price_cents ?? product?.effective_wholesale_price_cents ?? product?.calculated_wholesale_price_cents):product?.price_cents;
-    return sum+(Number(price)||0)*line.quantity;
-  },0);
+  const total=items.reduce((sum,line)=>sum+line.unit_price_cents*line.quantity,0);
   $('#sale-review-items').innerHTML=items.map((line,index)=>{
     const product=findById(state.products,line.product_id),snapshot=snapshots[index]||{};
-    const price=line.price_type==='wholesale'?(product?.wholesale_price_cents ?? product?.effective_wholesale_price_cents ?? product?.calculated_wholesale_price_cents):product?.price_cents;
-    const lineTotal=price==null?'Unknown':money(Number(price)*line.quantity);
-    return `<article class="sale-review-item"><div><strong>${number(line.quantity)} &times; ${esc(snapshot.name||product?.name||'Product')}</strong><small>${esc(snapshot.sku||product?.sku||'')} ? ${line.price_type==='wholesale'?'Wholesale':'Retail'} ? ${price==null?'Price unavailable':`${money(price)} each`}</small></div><strong class="sale-review-line-total">${lineTotal}</strong></article>`;
+    const original=snapshot.original_price_cents,reference=snapshot.reference_price_cents;
+    const discount=Number.isSafeInteger(reference)?(reference-line.unit_price_cents)*line.quantity:null;
+    const lineTotal=money(line.unit_price_cents*line.quantity);
+    return `<article class="sale-review-item"><div><strong>${number(line.quantity)} &times; ${esc(snapshot.name||product?.name||'Product')}</strong><small>${esc(snapshot.sku||product?.sku||'')} | Sold at ${money(line.unit_price_cents)} each | Reference ${reference==null?'Unknown':`${money(reference)} each`} | Discount ${discount==null?'Unknown':money(discount)} | Original retail ${original==null?'Unknown':`${money(original)} each`}</small></div><strong class="sale-review-line-total">${lineTotal}</strong></article>`;
   }).join('');
   $('#sale-review-total').textContent=money(total);
   const noteBox=$('#sale-review-note');noteBox.hidden=!note;noteBox.textContent=note?`Note: ${note}`:'';
@@ -1060,10 +1116,14 @@ $('#sale-form').addEventListener('submit', async event => {
     const priceType=$('.sale-price-type',row).value||'retail';
     if(priceType==='wholesale'&&(product.wholesale_price_cents??product.effective_wholesale_price_cents??product.calculated_wholesale_price_cents)==null)return formError(form,'Set a cost price or wholesale price before recording a wholesale sale.');
     if(priceType==='retail'&&product.price_cents==null)return formError(form,'Add a selling price before recording a retail sale.');
-    seen.add(productId);items.push({product_id:productId,quantity,price_type:priceType,product_token:row.dataset.productToken});snapshots.push({name:product.name,sku:product.sku});
+    const soldPrice=parsePrice($('.sale-sold-price',row).value),basePrice=baseSalePrice(row,product);
+    if(!Number.isSafeInteger(soldPrice)||soldPrice<0||soldPrice>1000000000)return formError(form,'Enter a valid sold price per item.');
+    if(soldPrice>basePrice)return formError(form,'Sold price cannot be higher than the selected retail or wholesale price.');
+    seen.add(productId);items.push({product_id:productId,quantity,price_type:priceType,unit_price_cents:soldPrice,product_token:row.dataset.productToken});snapshots.push({name:product.name,sku:product.sku,original_price_cents:product.price_cents,reference_price_cents:basePrice,price_type:priceType});
   }
   if(!items.length)return formError(form,'Add at least one product.');
   const note=form.elements.note.value.trim();
+  if(items.some((line,index)=>line.unit_price_cents<baseSalePrice($$('.sale-row',form)[index]))&&!note)return formError(form,'Add a note explaining the discount before reviewing this sale.');
   edit.pendingSale={items,snapshots,note};
   showSaleReview(edit,items,snapshots,note);
 });
@@ -1162,7 +1222,7 @@ async function init() {
         if (hint) return showWorkspace({authenticated:true,user:hint},false);
       } catch { /* do not open offline without a readable, explicitly trusted hint */ }
     }
-    return showAuth('Couldn’t verify your session. Connect to Stockroom and sign in.');
+    return showAuth('Couldn’t verify your session. Connect to Stocbay and sign in.');
   }
   if (accountOf(session)) return showWorkspace(session,true);
   showAuth('Sign in online to open your workspace. Sign in as the same user and company to send any saved transactions.');
@@ -1203,11 +1263,11 @@ function reportTable(rows, lowStock = false) {
 function productSummaryTable(rows) {
   if (!Array.isArray(rows)) return '<div class="empty">Product cost breakdown is unavailable.</div>';
   if (!rows.length) return '<div class="empty">No products sold in this period.</div>';
-  return `<div class="table-wrap"><table><thead><tr><th>Product</th><th>Product code</th><th>Items sold</th><th>Sales total</th><th>Cost of items sold</th><th>Gross profit (before expenses)</th><th>Unknown cost units</th></tr></thead><tbody>${rows.map(row => `<tr><td class="product-name">${reportText(row?.name)}</td><td>${reportText(row?.sku)}</td><td>${reportNumber(row?.units)}</td><td>${reportMoney(row?.revenue_cents)}</td><td>${costMoney(row?.cost_total_cents)}</td><td>${profitMoney(row?.gross_profit_cents)}</td><td>${row?.unknown_cost_units == null ? 'Unknown' : reportNumber(row.unknown_cost_units)}</td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="table-wrap"><table><thead><tr><th>Product</th><th>Product code</th><th>Items sold</th><th>Net sales</th><th>Discount given</th><th>Cost of items sold</th><th>Gross profit (before expenses)</th><th>Unknown cost units</th></tr></thead><tbody>${rows.map(row => `<tr><td class="product-name">${reportText(row?.name)}</td><td>${reportText(row?.sku)}</td><td>${reportNumber(row?.units)}</td><td>${reportMoney(row?.revenue_cents)}</td><td>${row?.discount_cents == null ? 'Unknown' : reportMoney(row.discount_cents)}</td><td>${costMoney(row?.cost_total_cents)}</td><td>${profitMoney(row?.gross_profit_cents)}</td><td>${row?.unknown_cost_units == null ? 'Unknown' : reportNumber(row.unknown_cost_units)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function displayReport(data) {
-  const metrics = [ ['Sales total',reportMoney(data.total_cents)], ['Sales count',reportNumber(data.sales_count)], ['Items sold',reportNumber(data.units_sold)], ['Average sale',reportMoney(data.average_cents)], ['Cost of items sold',costMoney(data.total_cost_cents)], ['Gross profit (before expenses)',profitMoney(data.gross_profit_cents)], ['Items with unknown cost',data.unknown_cost_units == null ? 'Unknown' : reportNumber(data.unknown_cost_units)], ['Current items in stock',reportNumber(data.inventory_units)], ['Current stock value at selling prices',reportMoney(data.inventory_cents)] ];
-  $('#report-output').innerHTML = `<article class="report-document"><header class="report-document-head"><div class="eyebrow">REPORT</div><h2>${reportText(data.company_name)}</h2><h3>${reportText(data.label)}</h3><p>${reportText(data.start)} to ${reportText(data.end)} · ${reportText(data.timezone)}</p><p>Generated ${reportText(data.generated_at)} · Stock as of report time.</p><p>Includes confirmed transactions only.</p></header><div class="report-metrics">${metrics.map(([label,value]) => `<div class="metric"><div class="metric-top">${label}</div><div class="metric-value">${value}</div></div>`).join('')}</div><section class="report-section"><h3>Products sold</h3><p class="report-notice">Gross profit is before expenses. Unknown cost is not zero.</p><div class="panel">${productSummaryTable(data.product_summary)}</div></section><section class="report-section"><h3>Top by quantity</h3><div class="panel">${reportTable(data.top_units)}</div></section><section class="report-section"><h3>Top by sales</h3><div class="panel">${reportTable(data.top_revenue)}</div></section><section class="report-section"><h3>Low stock</h3><div class="panel">${reportTable(data.low_stock,true)}</div></section></article>`;
+  const metrics = [ ['Net sales after discounts',reportMoney(data.total_cents)], ['Discounts given',data.discount_cents == null ? 'Unknown' : reportMoney(data.discount_cents)], ['Sales before discounts',data.sales_before_discount_cents == null ? 'Unknown' : reportMoney(data.sales_before_discount_cents)], ['Sales count',reportNumber(data.sales_count)], ['Items sold',reportNumber(data.units_sold)], ['Average sale',reportMoney(data.average_cents)], ['Cost of items sold',costMoney(data.total_cost_cents)], ['Gross profit (before expenses)',profitMoney(data.gross_profit_cents)], ['Items with unknown cost',data.unknown_cost_units == null ? 'Unknown' : reportNumber(data.unknown_cost_units)], ['Current items in stock',reportNumber(data.inventory_units)], ['Current stock value at selling prices',reportMoney(data.inventory_cents)] ];
+  $('#report-output').innerHTML = `<article class="report-document"><header class="report-document-head"><div class="eyebrow">REPORT</div><h2>${reportText(data.company_name)}</h2><h3>${reportText(data.label)}</h3><p>${reportText(data.start)} to ${reportText(data.end)} · ${reportText(data.timezone)}</p><p>Generated ${reportText(data.generated_at)} · Stock as of report time.</p><p>Includes confirmed transactions only. Net sales reflect the amount actually charged after discounts.</p></header><div class="report-metrics">${metrics.map(([label,value]) => `<div class="metric"><div class="metric-top">${label}</div><div class="metric-value">${value}</div></div>`).join('')}</div><section class="report-section"><h3>Products sold</h3><p class="report-notice">Gross profit is before expenses. Discounts reduce net sales and gross profit. Unknown historical discount data is not zero.</p><div class="panel">${productSummaryTable(data.product_summary)}</div></section><section class="report-section"><h3>Top by quantity</h3><div class="panel">${reportTable(data.top_units)}</div></section><section class="report-section"><h3>Top by net sales</h3><div class="panel">${reportTable(data.top_revenue)}</div></section><section class="report-section"><h3>Low stock</h3><div class="panel">${reportTable(data.low_stock,true)}</div></section></article>`;
 }
 $('#report-period').addEventListener('change', () => clearReport());
 $('#generate-report').addEventListener('click', async () => {

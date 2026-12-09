@@ -1033,3 +1033,23 @@ input:focus,select:focus{border-color:#2dd4bf;outline:2px solid #ccfbf1}
 :root[data-effective-theme="dark"] .profile-menu-identity{color:var(--text-primary)}
 :root[data-effective-theme="dark"] select option{background:#111c2d;color:var(--text-primary)}
 :root[data-effective-theme="dark"] ::selection{background:#115e59;color:#ecfdf5}
+
+/* Sale price overrides and discount notes. */
+.sale-row{grid-template-columns:minmax(145px,1.3fr) minmax(100px,.9fr) minmax(110px,.9fr) minmax(105px,.85fr) 75px auto;align-items:end;gap:9px}
+.sale-discount-label .field-hint{display:block;margin-top:4px;font-size:10px}
+.sale-discount-hint{color:var(--status-warn);font-weight:650}
+.sale-record-note{margin:12px 0 0;padding:9px 11px;border-radius:7px;background:var(--bg-surface-subtle);color:var(--text-secondary);font-size:12px;overflow-wrap:anywhere}
+.sale-line-financial{flex-wrap:wrap;justify-content:flex-end;gap:10px 18px}
+.sale-review-item small{line-height:1.55}
+:root[data-effective-theme="dark"] .sale-discount-hint{color:#fcd34d}
+:root[data-effective-theme="dark"] .sale-record-note{background:var(--bg-surface-subtle);color:var(--text-secondary)}
+@media(max-width:650px){
+ .sale-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 40px;gap:7px}
+ .sale-product-label{grid-column:1/-1}
+ .sale-price-type-label{grid-column:1}
+ .sale-sold-price-label{grid-column:2}
+ .sale-discount-label{grid-column:1}
+ .sale-qty-label{grid-column:2;grid-row:3}
+ .sale-row .remove-line{grid-column:3;grid-row:4;margin-bottom:18px}
+ .sale-line-financial{justify-content:flex-start;gap:10px 16px}
+}

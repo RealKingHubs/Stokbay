@@ -1,8 +1,8 @@
-# Stockroom: everyday guide
+# Stocbay: everyday guide
 
 ## Start the app
 
-1. Open the Stockroom address given to you by your administrator.
+1. Open the Stocbay address given to you by your administrator.
 2. Sign in with your email and password. If you are setting up a new company, choose **Create a workspace** while online. Each company starts in its own workspace; ask your owner to add you to an existing workspace if your company already has one.
 3. Use **Products**, **Sales**, **Reports** and **Team** in the menu. Some options appear only for owners or managers.
 4. If your account has access to more than one business, use the business selector in the sidebar to switch. Each business has its own inventory, sales, team and reports. Use **Account** for sign-in details, **Businesses** to create or switch workspaces, and **Billing** to compare Basic (one business), Standard (two to five businesses) or Premium (unlimited). New accounts receive a three-month Standard trial. In development, business creation is open for testing. An owner with multiple businesses can permanently delete one from this page. Deletion requires typing its exact name and checking the confirmation box; it erases this business and removes teammate accounts that have no access to another business. Sync every device first. At least one owned business must remain.
@@ -48,7 +48,7 @@ The saved **Cost Price** remains available when stock reaches zero. Entering a n
 
 ## Record a sale
 
-Choose **Sales → New sale or resume draft**, select a product and quantity, and save the sale to the device. It can be saved offline. When the sale syncs, the server checks stock and uses the selling price and average purchase cost at that time. Check **Sales history** after sync to see the confirmed sale and its profit or loss.
+Choose **Sales → New sale or resume draft**, select a product and quantity, and review the sale before saving it to the device. Enter the discount in **Discount / item** and the final **Sold price / item** updates automatically. You can also enter the final sold price directly; the discount amount updates to match. Add a note explaining any discount; the app requires one before it lets you continue. The sale can be saved offline. When it syncs, the server validates stock and price. After sync, **Sales history** shows the actual sold price, reference and original retail prices, discount amount, note, and profit or loss.
 
 **Gross profit** is money from sales minus the purchase cost of the items sold. It does not include rent, salaries, taxes or other expenses. If you sell three items for 5.00 each and their average cost is 3.00 each, gross profit is 15.00 − 9.00 = 6.00. A negative result is a loss before other expenses.
 
