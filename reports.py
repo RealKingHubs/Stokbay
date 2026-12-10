@@ -1,4 +1,4 @@
-"""Generate and deliver Stockroom weekly and monthly reports (Python 3.9+, stdlib).
+"""Generate and deliver Stocbay weekly and monthly reports (Python 3.9+, stdlib).
 
 Run `python3 reports.py`, or add `--week-start YYYY-MM-DD` to recover a
 completed week starting on a Monday. `--period monthly` reports the last completed
@@ -18,9 +18,9 @@ REPORT_SMTP_TLS: `starttls` (default; e.g. port 587) or `ssl` (e.g. port 465).
   With Postmark, use the SMTP credentials for a transactional message stream.
 
 Cron example (UTC scheduler; 07:00 Monday in Lagos):
-    0 6 * * 1 /srv/stockroom/weekly-report.sh
+    0 6 * * 1 /srv/stocbay/weekly-report.sh
 The wrapper should load/export the configuration from a protected file and
-exec `/usr/bin/python3 /srv/stockroom/reports.py`. For other time zones,
+exec `/usr/bin/python3 /srv/stocbay/reports.py`. For other time zones,
 schedule the job after local Monday midnight. Retry nonzero exits; use the
 same `--week-start` explicitly if retrying after another week has elapsed.
 
@@ -569,7 +569,7 @@ def deliver(db, reports, week, generated_at, currency, config):
 
 
 def main(argv=None, *, env=None, now=None):
-    parser = argparse.ArgumentParser(description='Generate weekly or monthly Stockroom reports.')
+    parser = argparse.ArgumentParser(description='Generate weekly or monthly Stocbay reports.')
     parser.add_argument('--period', choices=('weekly', 'monthly'), default='weekly')
     parser.add_argument('--month-start', metavar='YYYY-MM-01', help='first day of a completed month')
     parser.add_argument('--week-start', metavar='YYYY-MM-DD', help='Monday of a completed week')

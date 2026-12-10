@@ -48,7 +48,7 @@ The saved **Cost Price** remains available when stock reaches zero. Entering a n
 
 ## Record a sale
 
-Choose **Sales → New sale or resume draft**, select a product and quantity, and review the sale before saving it to the device. Enter the discount in **Discount / item** and the final **Sold price / item** updates automatically. You can also enter the final sold price directly; the discount amount updates to match. Add a note explaining any discount; the app requires one before it lets you continue. The sale can be saved offline. When it syncs, the server validates stock and price. After sync, **Sales history** shows the actual sold price, reference and original retail prices, discount amount, note, and profit or loss.
+Choose **Sales → New sale or resume draft**, select a product and quantity, and review the sale before saving it to the device. Enter the discount in **Discount / item** and the final **Sold price / item** updates automatically. You can also enter the final sold price directly; the discount amount updates to match. Add a note explaining any discount; the app requires one before it lets you continue. The sale can be saved offline. When it syncs, the server validates stock and price. After sync, **Sales history** shows the actual sold price, reference and original retail prices, discount amount, and note. Only owners and managers can see cost and profit details.
 
 **Gross profit** is money from sales minus the purchase cost of the items sold. It does not include rent, salaries, taxes or other expenses. If you sell three items for 5.00 each and their average cost is 3.00 each, gross profit is 15.00 − 9.00 = 6.00. A negative result is a loss before other expenses.
 

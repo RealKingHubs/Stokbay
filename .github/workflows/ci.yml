@@ -1,4 +1,4 @@
-name: Stockroom CI
+name: Stocbay CI
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: stockroom-ci-${{ github.ref }}
+  group: stocbay-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

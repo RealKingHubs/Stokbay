@@ -18,7 +18,7 @@ const isOwner = () => device.online && state.session?.user.role === 'owner';
 const canManageBilling = () => device.online && state.session?.user.account_role==='owner';
 const canReport = () => ['owner','manager'].includes(state.session?.user.role);
 let reportGeneration = 0, reportData = null, reportBusy = false, businessToDelete = null;
-let toastTimer, lastQueueMarkup;
+let toastTimer, lastQueueMarkup, publicPricingOptions = [], publicPricingPeriod = 'monthly';
 function notify(message) { const node = $('#toast'); node.textContent = message; node.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { node.hidden = true; }, 4500); }
 function formError(form, message = '') { const el = $('.form-error', form); if (el) { el.textContent = message; el.hidden = !message; } }
 function addPasswordVisibilityToggles(){
@@ -129,7 +129,45 @@ async function api(path, {method = 'GET', body, timeout = 12000} = {}) {
   return data;
 }
 function setBusy(button, busy, label) { if (!button) return; if (busy) { button.dataset.label = button.textContent; button.textContent = label || 'Please wait…'; button.disabled = true; } else { button.textContent = button.dataset.label || button.textContent; button.disabled = false; } }
-function showAuth(message = '') {
+function showLanding() {
+  $('#landing').hidden=false;
+  $('#auth').hidden=true;
+  $('#workspace').hidden=true;
+  $('#loading').hidden=true;
+}
+async function loadPublicPricing() {
+  const note=$('#public-pricing-note');
+  try {
+    const response=await request('/api/pricing',{timeout:10000});
+    const data=await responseData(response);
+    if(!response.ok||!Array.isArray(data?.options))throw new Error('Pricing unavailable');
+    publicPricingOptions=data.options;
+    const configured=publicPricingOptions.length===6&&publicPricingOptions.every(option=>option.available&&option.amount!=null&&option.currency);
+    $('#public-billing-switch').hidden=!configured;
+    for(const tier of ['basic','standard','premium']){
+      const option=publicPricingOptions.find(item=>item.plan===tier&&item.interval===publicPricingPeriod);
+      const price=$(`[data-public-price="${tier}"]`);
+      const unit=price?.parentElement.querySelector('[data-public-unit]');
+      if(option?.available&&option.amount!=null&&option.currency){
+        const format=new Intl.NumberFormat(undefined,{style:'currency',currency:option.currency});
+        const digits=format.resolvedOptions().maximumFractionDigits;
+        price.textContent=format.format(Number(option.amount)/(10**digits));
+        price.classList.remove('price-not-ready');
+        if(unit){unit.hidden=false;unit.textContent=publicPricingPeriod==='annually'?'per year':'per month';}
+      }else{
+        price.textContent='Price not published';
+        price.classList.add('price-not-ready');
+        if(unit)unit.hidden=true;
+      }
+    }
+    if(note)note.textContent=configured?'Prices are shown in the selected billing period. New accounts begin with a three-month Standard trial.':'Paid plan prices are not published yet. Start with a three-month Standard trial; no payment details are needed to create an account.';
+  }catch{
+    $('#public-billing-switch').hidden=true;
+    for(const price of $$('[data-public-price]')){price.textContent='Price unavailable';price.classList.add('price-not-ready');}
+    if(note)note.textContent='Pricing could not be loaded. New accounts begin with a three-month Standard trial.';
+  }
+}
+function showAuth(message = '', mode = 'login') {
   clearReport();
   device.epoch++;
   Object.assign(device,{online:false,trusted:false,queue:[],snapshot:null,productsReady:false,detail:'',retryAt:0,uncertain:[],verifiedCatalog:false});
@@ -144,7 +182,8 @@ function showAuth(message = '') {
   $('#product-search').value = '';
   $('#product-filter').value = 'all';
   $('#profile-menu').hidden=true;$('#profile-menu-trigger').setAttribute('aria-expanded','false');
-  $('#workspace').hidden = true; $('#auth').hidden = false; $('#loading').hidden = true;
+  $('#landing').hidden = true; $('#workspace').hidden = true; $('#auth').hidden = false; $('#loading').hidden = true;
+  const tab=$(`.auth-tab[data-auth="${mode==='register'?'register':'login'}"]`);if(tab&&!tab.classList.contains('active'))tab.click();
   $('#auth-status').textContent = message; $('#auth-status').hidden = !message;
 }
 async function lockWorkspace(ctx, message) {
@@ -303,8 +342,15 @@ async function handleBillingReturn() {
   } catch(error) { notify(error.message||'Payment could not be confirmed.'); }
 }
 function navigate(view) { if(view==='pricing')view='billing'; $('#profile-menu').hidden=true;$('#profile-menu-trigger').setAttribute('aria-expanded','false'); if (!['overview','products','sales','team','reports','manage-account','businesses','billing','subscription-required'].includes(view) || (view === 'team' && !isOwner()) || (view === 'reports' && !canReport()) || (view === 'businesses' && state.session?.user.role!=='owner') || (view === 'billing' && !canManageBilling()) || (view === 'manage-account' && !device.online)) view = 'overview'; if (state.view === 'reports' && view !== 'reports') clearReport(); state.view = view; $$('.view').forEach(el => el.hidden = el.id !== `view-${view}`); $$('.nav-link').forEach(el => { const active = el.dataset.view === view; el.classList.toggle('active', active); if (active) el.setAttribute('aria-current','page'); else el.removeAttribute('aria-current'); }); $('#breadcrumb').textContent = view==='manage-account'?'Manage account':cap(view); renderReportControls(); }
-window.addEventListener('hashchange', () => { if (state.session) navigate(location.hash.slice(1)); });
+window.addEventListener('hashchange', () => {
+  if(state.session){navigate(location.hash.slice(1));return;}
+  if(location.hash==='#login')showAuth('','login');
+  else if(location.hash==='#register')showAuth('','register');
+  else if(location.hash==='#landing-workflow'||location.hash==='#landing-pricing'){showLanding();document.getElementById(location.hash.slice(1))?.scrollIntoView({behavior:'smooth'});}
+  else if(!location.hash&&!$('#auth').hidden)showLanding();
+});
 document.addEventListener('click', event => { const button = event.target.closest('[data-go]'); if (!button) return; location.hash = button.dataset.go; navigate(button.dataset.go); });
+$$('[data-public-period]').forEach(button=>button.addEventListener('click',()=>{publicPricingPeriod=button.dataset.publicPeriod;$$('[data-public-period]').forEach(tab=>{const selected=tab===button;tab.classList.toggle('active',selected);tab.setAttribute('aria-pressed',String(selected));});void loadPublicPricing();}));
 $('#workspace-switcher').addEventListener('change',async event=>{
   const target=Number(event.currentTarget.value);if(!Number.isSafeInteger(target)||target===state.session?.user.company_id)return;
   event.currentTarget.disabled=true;
@@ -366,6 +412,8 @@ $$('[data-plan]').forEach(button=>button.addEventListener('click',async event=>{
   catch(error){notify(error.message||'Could not start checkout.');setBusy(b,false);}
 }));
 $$('.auth-tab').forEach(tab => tab.addEventListener('click', () => { const register = tab.dataset.auth === 'register'; $$('.auth-tab').forEach(t => { const on = t === tab; t.classList.toggle('active', on); t.setAttribute('aria-pressed', String(on)); }); $('#register-fields').hidden = !register; const form = $('#auth-form'); form.elements.company.required = register; form.elements.name.required = register; form.elements.password.minLength = register ? 6 : 0; form.elements.password.autocomplete = register ? 'new-password' : 'current-password'; $('#password-hint').hidden = !register; $('#auth-title').textContent = register ? 'Create your workspace' : 'Welcome back'; $('#auth-subtitle').textContent = register ? 'Start with a 3-month Standard trial for your account.' : 'Sign in to your company workspace.'; $('button[type=submit]',form).innerHTML = register ? 'Create workspace <span>↗</span>' : 'Sign in <span>↗</span>'; formError(form); }));
+function enterAuth(mode) { const target=`#${mode==='register'?'register':'login'}`; if(location.hash===target)showAuth('',mode);else location.hash=target; }
+$('#landing').addEventListener('click',event=>{const button=event.target.closest('[data-entry-auth]');if(button)enterAuth(button.dataset.entryAuth);});
 $('#auth-form').addEventListener('submit', async event => { event.preventDefault(); const form = event.currentTarget; if (!form.reportValidity()) return; const register = $('.auth-tab.active').dataset.auth === 'register'; const body = {email:form.elements.email.value.trim(),password:form.elements.password.value}; if (register) { body.company = form.elements.company.value.trim(); body.name = form.elements.name.value.trim(); if (!body.company || !body.name) return formError(form,'Please complete all required fields.'); } const button = $('button[type=submit]',form); formError(form); setBusy(button,true); try { const session = await api(register ? '/api/register' : '/api/login',{method:'POST',body}); const confirmed = await onlineSession(); if (!accountOf(session) || accountOf(confirmed) !== accountOf(session) || confirmed.csrf_token !== session.csrf_token) throw stale(); form.reset(); signal('account'); await showWorkspace(confirmed,true); } catch (error) { formError(form,error.message); } finally { setBusy(button,false); } });
 $('#logout').addEventListener('click', async () => {
   if (!device.online) {
@@ -497,9 +545,83 @@ function renderProducts() {
   $('#products-list').innerHTML = !list.length && (query || filter !== 'all') ? '<div class="empty"><strong>No matching products.</strong>Adjust the search or price filter.</div>' : productTable(list,true);
 }
 function renderSales() {
+  renderSalesProductSearch();
   if (state.errors.sales) return void ($('#sales-list').innerHTML = failed('sales'));
-  const financialMarkup = canSeeFinancials();
-  $('#sales-list').innerHTML = state.sales.length ? state.sales.map(s => `<article class="sale-card"><div class="sale-card-head"><div class="sale-heading-main"><div class="sale-heading-meta"><strong>Sale #${esc(s.id)}</strong><span class="badge sale-date">${esc(date(s.created_at))}</span></div><span class="subline">Recorded by ${esc(s.created_by)}</span></div><strong class="sale-total-amount">${money(s.total_cents)}</strong></div>${s.note ? `<p class="sale-record-note">Note: ${esc(s.note)}</p>` : ''}<ul class="sale-items">${(s.items || []).map(i => `<li><div class="sale-line-product"><strong>${number(i.quantity)} &times; ${esc(i.name)}</strong>${i.sku ? `<span>SKU: ${esc(i.sku)}</span>` : ''}</div><div class="sale-line-financial"><span><small>Sold price / item (${esc(i.price_type||'not recorded')})</small><strong>${money(i.unit_price_cents)}</strong></span><span><small>Reference price / item</small><strong>${i.reference_price_cents == null ? 'Not recorded' : money(i.reference_price_cents)}</strong></span><span><small>Original retail price / item</small><strong>${i.original_price_cents == null ? 'Not recorded' : money(i.original_price_cents)}</strong></span><span><small>Discount on line</small><strong>${i.discount_cents == null ? 'Not recorded' : money(i.discount_cents)}</strong></span>${financialMarkup ? `<span><small>Cost</small><strong>${costMoney(i.cost_total_cents)}</strong></span><span><small>Profit</small><strong>${profitMoney(i.gross_profit_cents)}</strong></span>` : ''}</div></li>`).join('')}</ul></article>`).join('') : '<div class="empty"><strong>No sales yet.</strong>Sales will appear here.</div>';
+  const fin = canSeeFinancials();
+
+  function saleInvoice(s) {
+    const items = s.items || [];
+
+    // Line items table rows
+    const itemRows = items.map(i => {
+      const lineTotal = i.quantity * i.unit_price_cents;
+      const hasDiscount = i.discount_cents != null && i.discount_cents > 0;
+      const hasOriginal = i.original_price_cents != null && i.original_price_cents !== i.unit_price_cents;
+      return `<tr>
+        <td class="inv-cell-name">
+          <strong>${esc(i.name)}</strong>
+          ${i.sku ? `<span class="inv-sku">SKU: ${esc(i.sku)}</span>` : ''}
+          ${i.price_type ? `<span class="inv-price-type">${esc(i.price_type)}</span>` : ''}
+        </td>
+        <td class="inv-cell-num">${number(i.quantity)}</td>
+        <td class="inv-cell-num">
+          ${money(i.unit_price_cents)}
+          ${hasOriginal ? `<span class="inv-original-price">${money(i.original_price_cents)}</span>` : ''}
+        </td>
+        ${hasDiscount ? `<td class="inv-cell-num inv-discount">−${money(i.discount_cents)}</td>` : `<td class="inv-cell-num inv-no-discount">—</td>`}
+        <td class="inv-cell-num inv-line-total">${money(lineTotal)}</td>
+        ${fin ? `<td class="inv-cell-num inv-profit">${profitMoney(i.gross_profit_cents)}</td>` : ''}
+      </tr>`;
+    }).join('');
+
+    // Totals block
+    const subtotal = items.reduce((sum, i) => sum + i.quantity * i.unit_price_cents, 0);
+    const totalDiscount = items.reduce((sum, i) => sum + (i.discount_cents || 0), 0);
+    const hasAnyDiscount = items.some(i => i.discount_cents != null && i.discount_cents > 0);
+    const totalProfit = fin && items.every(i => i.gross_profit_cents != null)
+      ? items.reduce((sum, i) => sum + i.gross_profit_cents, 0) : null;
+
+    const totalsRows = [
+      hasAnyDiscount ? `<tr class="inv-totals-sub"><td colspan="${fin ? 4 : 3}">Subtotal before discounts</td><td>${money(subtotal)}</td>${fin ? '<td></td>' : ''}</tr>` : '',
+      hasAnyDiscount ? `<tr class="inv-totals-sub"><td colspan="${fin ? 4 : 3}">Total discounts</td><td class="inv-discount">−${money(totalDiscount)}</td>${fin ? '<td></td>' : ''}</tr>` : '',
+      `<tr class="inv-totals-final"><td colspan="${fin ? 4 : 3}"><strong>Total charged</strong></td><td><strong>${money(s.total_cents)}</strong></td>${fin ? `<td class="inv-profit">${totalProfit !== null ? profitMoney(totalProfit) : ''}</td>` : ''}</tr>`,
+    ].join('');
+
+    return `
+<article class="inv-card">
+  <header class="inv-header">
+    <div class="inv-header-left">
+      <span class="inv-number">Sale #${esc(s.id)}</span>
+      <span class="inv-date">${esc(date(s.created_at))}</span>
+    </div>
+    <div class="inv-header-right">
+      <span class="inv-by">Recorded by <strong>${esc(s.created_by)}</strong></span>
+      <span class="inv-total-badge">${money(s.total_cents)}</span>
+    </div>
+  </header>
+  ${s.note ? `<div class="inv-note"><span>Note</span>${esc(s.note)}</div>` : ''}
+  <div class="table-wrap">
+    <table class="inv-table">
+      <thead>
+        <tr>
+          <th class="inv-th-name">Product</th>
+          <th class="inv-th-num">Qty</th>
+          <th class="inv-th-num">Unit price</th>
+          <th class="inv-th-num">Discount</th>
+          <th class="inv-th-num">Line total</th>
+          ${fin ? '<th class="inv-th-num">Profit</th>' : ''}
+        </tr>
+      </thead>
+      <tbody>${itemRows}</tbody>
+      <tfoot>${totalsRows}</tfoot>
+    </table>
+  </div>
+</article>`;
+  }
+
+  $('#sales-list').innerHTML = state.sales.length
+    ? state.sales.map(saleInvoice).join('')
+    : '<div class="empty"><strong>No sales yet.</strong>Sales will appear here.</div>';
 }
 function renderTeam() { if (!isOwner()) return; $('#team-count').textContent = state.users.length ? number(state.users.length) : ''; if (state.errors.users) return void ($('#team-list').innerHTML = failed('users')); $('#team-list').innerHTML = state.users.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>${state.users.map(u => `<tr><td class="product-name">${esc(u.name)}</td><td>${esc(u.email)}</td><td>${u.role === 'owner' ? '<span class="badge">Owner</span>' : `<label class="sr-only" for="role-${esc(u.id)}">Role for ${esc(u.name)}</label><select class="role-select" id="role-${esc(u.id)}" data-role-id="${esc(u.id)}">${['manager','staff','viewer'].map(r => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${cap(r)}</option>`).join('')}</select>`}</td><td>${u.role !== 'owner' ? `<div class="row-actions"><button class="destructive" data-action="disable-user" data-id="${esc(u.id)}">Disable</button></div>` : '—'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty"><strong>No teammates yet.</strong>Add a teammate to get started.</div>'; }
 function renderAll() { renderOverview(); renderProducts(); renderSales(); renderTeam(); renderSync(); }
@@ -876,14 +998,23 @@ $('#import-form').addEventListener('submit',async event=>{
   finally { setBusy(button,false);button.disabled=!importPreview?.can_import; }
 });
 
-let editor;
-function saleOptions(selected = '') {
-  const query = ($('#sale-product-search')?.value || '').trim().toLowerCase();
-  return `<option value="">Choose a product</option>${estimatedProducts().filter(p => String(p.id) === String(selected) || !query || `${p.name} ${p.sku}`.toLowerCase().includes(query)).map(p => `<option value="${esc(p.id)}" ${p.price_cents == null && (p.effective_wholesale_price_cents ?? p.calculated_wholesale_price_cents) == null ? 'disabled title="Add a selling price or wholesale price before recording sales"' : ''}>${esc(p.name)} · ${esc(p.sku)} (${p.quantity === null ? 'unknown' : number(p.quantity)} estimated${p.price_cents == null ? ', price needed' : ''})</option>`).join('')}`;
+let editor, nextSaleProduct = null;
+function saleOptions() {
+  return `<option value="">Choose a product</option>${estimatedProducts().map(p => `<option value="${esc(p.id)}" ${p.price_cents == null && (p.effective_wholesale_price_cents ?? p.calculated_wholesale_price_cents) == null ? 'disabled title="Add a selling price or wholesale price before recording sales"' : ''}>${esc(p.name)} · ${esc(p.sku)} (${p.quantity === null ? 'unknown' : number(p.quantity)} estimated${p.price_cents == null ? ', price needed' : ''})</option>`).join('')}`;
 }
 function salePriceOptions(product,selected='retail') {
   const wholesale=product?.effective_wholesale_price_cents ?? product?.calculated_wholesale_price_cents;
   return `<option value="retail" ${selected==='retail'?'selected':''} ${product?.price_cents == null && selected!=='retail' ? 'disabled' : ''}>Retail${product?.price_cents == null ? ' · price unavailable' : ` · ${money(product.price_cents)}`}</option><option value="wholesale" ${selected==='wholesale'?'selected':''} ${wholesale == null && selected!=='wholesale' ? 'disabled title="Add a cost price or wholesale price first"' : ''}>Wholesale${wholesale == null ? ' · price unavailable' : ` · ${money(wholesale)}`}</option>`;
+}
+function renderSalesProductSearch() {
+  const input=$('#sale-product-search'),results=$('#sales-product-results');
+  if(!input||!results)return;
+  input.closest('.sales-product-picker').hidden=!canSell();
+  const query=input.value.trim().toLowerCase();
+  if(!query){results.hidden=true;results.replaceChildren();input.setAttribute('aria-expanded','false');return;}
+  const matches=estimatedProducts().filter(product=>`${product.name} ${product.sku} ${product.category||''}`.toLowerCase().includes(query)).slice(0,8);
+  results.innerHTML=matches.length?matches.map(product=>`<button type="button" class="sales-product-result" role="option" aria-selected="false" data-sales-product-id="${esc(product.id)}"><span><strong>${esc(product.name)}</strong><small>${esc(product.sku)} · ${product.quantity===null?'Stock unknown':`${number(product.quantity)} in stock`}</small></span><span>${costMoney(product.price_cents)}</span></button>`).join(''):'<div class="sales-product-no-results">No matching products.</div>';
+  results.hidden=false;input.setAttribute('aria-expanded','true');
 }
 function baseSalePrice(row,product=findById(state.products,$('.sale-product',row)?.value)) {
   return $('.sale-price-type',row)?.value==='wholesale'
@@ -893,28 +1024,29 @@ function baseSalePrice(row,product=findById(state.products,$('.sale-product',row
 function priceInputValue(cents) {
   return cents == null ? '' : `${Math.floor(cents/100)}.${String(cents%100).padStart(2,'0')}`;
 }
-function syncSaleDiscountFromSoldPrice(row) {
-  const base=baseSalePrice(row),sold=parsePrice($('.sale-sold-price',row)?.value),discount=$('.sale-discount',row);
-  if(!discount)return;
-  discount.setCustomValidity('');
-  if(Number.isSafeInteger(base)&&Number.isSafeInteger(sold)&&sold<=base) discount.value=priceInputValue(base-sold);
-  else if(Number.isSafeInteger(base)&&Number.isSafeInteger(sold)&&sold>base) discount.value='';
-  updateSaleTotal();
+function saleSoldPriceCents(row) {
+  const value=$('.sale-sold-price',row)?.dataset.cents;
+  return value && /^\d+$/.test(value) ? Number(value) : null;
 }
 function syncSaleSoldPriceFromDiscount(row) {
   const base=baseSalePrice(row),discountInput=$('.sale-discount',row),discount=parsePrice(discountInput?.value||'0');
-  if(!discountInput)return;
+  const display=$('.sale-sold-price',row);
+  if(!discountInput||!display)return;
   discountInput.setCustomValidity('');
-  if(!Number.isSafeInteger(base))return updateSaleTotal();
+  display.dataset.cents='';
+  if(!Number.isSafeInteger(base)) { display.textContent='—'; return updateSaleTotal(); }
   if(!Number.isSafeInteger(discount)||discount<0||discount>base){
     discountInput.setCustomValidity('Discount cannot exceed the selected price.');
-    $('.sale-sold-price',row).value='';
-  } else $('.sale-sold-price',row).value=priceInputValue(base-discount);
+    display.textContent='—';
+  } else {
+    display.dataset.cents=String(base-discount);
+    display.textContent=priceInputValue(base-discount);
+  }
   updateSaleTotal();
 }
 function updateSaleNoteRequirement() {
   const discounted=$$('.sale-row',$('#sale-items')).some(row=>{
-    const base=baseSalePrice(row),sold=parsePrice($('.sale-sold-price',row)?.value);
+    const base=baseSalePrice(row),sold=saleSoldPriceCents(row);
     return Number.isSafeInteger(base)&&Number.isSafeInteger(sold)&&sold<base;
   });
   const note=$('#sale-form').elements.note;
@@ -935,10 +1067,11 @@ function refreshSaleCatalog() {
   for (const row of $$('.sale-row', $('#sale-items'))) {
     const select = $('.sale-product',row), selected = select.value;
     const product = findById(state.products,selected);
-    select.innerHTML = saleOptions(selected);
+    select.innerHTML = saleOptions();
     if (selected && sameProduct(product,row.dataset.productToken)) select.value = selected;
     else if (selected) { select.value = ''; row.dataset.unresolved = '1'; changed = true; }
     updateSalePriceType(row);
+    syncSaleSoldPriceFromDiscount(row);
     updateSaleStock(row);
   }
   updateSaleTotal();
@@ -949,7 +1082,7 @@ function addSaleRow(line = {}) {
   if (container.children.length >= 100) { notify('A sale can have up to 100 products.'); return false; }
   const row = document.createElement('div'); row.className = 'sale-row';
   const index = Math.random().toString(36).slice(2);
-  row.innerHTML = `<label class="sale-product-label" for="sale-product-${index}">Product<select id="sale-product-${index}" class="sale-product" required>${saleOptions(line.product || '')}</select></label><label class="sale-price-type-label" for="sale-price-type-${index}">Price type<select id="sale-price-type-${index}" class="sale-price-type">${salePriceOptions(null,line.price_type || 'retail')}</select></label><label class="sale-sold-price-label" for="sale-sold-price-${index}">Sold price / item<input id="sale-sold-price-${index}" class="sale-sold-price" type="number" min="0" max="10000000" step="0.01" required placeholder="0.00"></label><label class="sale-discount-label" for="sale-discount-${index}">Discount / item<input id="sale-discount-${index}" class="sale-discount" type="number" min="0" max="10000000" step="0.01" value="0.00" placeholder="0.00"><span class="field-hint">Updates sold price</span></label><label class="sale-qty-label" for="sale-qty-${index}">Quantity<input id="sale-qty-${index}" class="sale-qty" type="number" min="1" max="1000000000" step="1" value="1" required><span class="sale-stock-message" role="status" aria-live="polite"></span></label><button type="button" class="icon-button remove-line" aria-label="Remove product">×</button>`;
+  row.innerHTML = `<div class="sale-product-row"><label class="sale-product-label" for="sale-product-${index}">Product<select id="sale-product-${index}" class="sale-product" required>${saleOptions()}</select></label><button type="button" class="icon-button remove-line" aria-label="Remove product">×</button></div><div class="sale-line-fields"><label class="sale-price-type-label" for="sale-price-type-${index}">Price type<select id="sale-price-type-${index}" class="sale-price-type">${salePriceOptions(null,line.price_type || 'retail')}</select></label><label class="sale-sold-price-label">Sold price / item<output class="sale-sold-price" aria-live="polite">—</output></label><label class="sale-discount-label" for="sale-discount-${index}">Discount / item<input id="sale-discount-${index}" class="sale-discount" type="number" min="0" max="10000000" step="0.01" value="0.00" placeholder="0.00"><span class="field-hint">Calculated from price and discount</span></label><label class="sale-qty-label" for="sale-qty-${index}">Quantity<input id="sale-qty-${index}" class="sale-qty" type="number" min="1" max="1000000000" step="1" value="1" required><span class="sale-stock-message" role="status" aria-live="polite"></span></label></div>`;
   const select = $('.sale-product',row);
   const product = findById(state.products,line.product);
   if (line.product && sameProduct(product,line.product_token)) {
@@ -963,8 +1096,9 @@ function addSaleRow(line = {}) {
   $('.sale-qty',row).value = line.quantity ?? '1';
   container.append(row);
   updateSalePriceType(row);
-  $('.sale-sold-price',row).value=line.sold_price ?? priceInputValue(baseSalePrice(row,product));
-  syncSaleDiscountFromSoldPrice(row);
+  const base=baseSalePrice(row,product),savedSold=parsePrice(line.sold_price ?? '');
+  if(Number.isSafeInteger(base)&&Number.isSafeInteger(savedSold)&&savedSold<=base) $('.sale-discount',row).value=priceInputValue(base-savedSold);
+  syncSaleSoldPriceFromDiscount(row);
   updateSaleStock(row);
   return true;
 }
@@ -986,7 +1120,7 @@ function updateSaleTotal() {
   $$('.sale-row', $('#sale-items')).forEach(row => {
     const product = findById(state.products,$('.sale-product',row).value);
     const qty = Number($('.sale-qty',row).value);
-    const price=parsePrice($('.sale-sold-price',row).value);
+    const price=saleSoldPriceCents(row);
     if (!sameProduct(product,row.dataset.productToken) || !Number.isSafeInteger(price) || price<0) missing = true;
     else if (qty > 0 && Number.isFinite(qty)) total += price * qty;
   });
@@ -1002,7 +1136,7 @@ function saveDraft() {
     $('#draft-status').textContent = 'Draft preserved. Reconnect and update the product list, then choose changed or missing products again before saving.';
     return;
   }
-  const cart = {lines:rows.map(row => ({product:$('.sale-product',row).value,product_token:row.dataset.productToken || '',quantity:$('.sale-qty',row).value,price_type:$('.sale-price-type',row).value || 'retail',sold_price:$('.sale-sold-price',row).value})), note:$('#sale-form').elements.note.value};
+  const cart = {lines:rows.map(row => ({product:$('.sale-product',row).value,product_token:row.dataset.productToken || '',quantity:$('.sale-qty',row).value,price_type:$('.sale-price-type',row).value || 'retail',sold_price:priceInputValue(saleSoldPriceCents(row))})), note:$('#sale-form').elements.note.value};
   const seq = ++edit.seq;
   $('#draft-status').textContent = 'Saving draft on this device…';
   edit.tail = edit.tail.then(async () => {
@@ -1017,6 +1151,8 @@ function saveDraft() {
 }
 $('#new-sale').addEventListener('click', async () => {
   const ctx = context();
+  const requestedProduct=nextSaleProduct;
+  nextSaleProduct=null;
   const previous = editor;
   if (!device.storage || !canSell() || previous?.opening || previous?.submitting) return;
   const edit = {ctx, opening:true, submitting:false, version:0, seq:0, tail:Promise.resolve(), error:null, pendingSale:null};
@@ -1031,7 +1167,18 @@ $('#new-sale').addEventListener('click', async () => {
     edit.legacy = Boolean(cart?.lines?.some(line => line.product && !validProductToken(line.product_token)));
     if (!cart && !state.products.length) return notify(device.productsReady ? 'No products are available in the product list.' : 'Connect to load the product list before recording a sale.');
     const form = $('#sale-form'); form.reset(); $('#sale-items').replaceChildren(); $('#sale-edit-pane').hidden=false; $('#sale-review-pane').hidden=true; $('#sale-edit-actions').hidden=false; $('#sale-review-actions').hidden=true; $('#sale-dialog-title').textContent='Record a sale'; $('#sale-confirm-check').checked=false; $('#confirm-sale').disabled=true; edit.pendingSale=null;
-    for (const line of (cart?.lines?.length ? cart.lines : [{}])) addSaleRow(line);
+    const lines=cart?.lines?.length?cart.lines.map(line=>({...line})):[{}];
+    if(requestedProduct){
+      const product=findById(state.products,requestedProduct.id);
+      if(!sameProduct(product,requestedProduct.token))return notify('That product changed. Refresh the product list and try again.');
+      if(lines.some(line=>String(line.product)===String(product.id)))notify('That product is already in the saved sale draft.');
+      else{
+        const emptyLine=lines.findIndex(line=>!line.product);
+        const newLine={product:String(product.id),product_token:product.product_token,quantity:'1',price_type:'retail'};
+        if(emptyLine>=0)lines[emptyLine]=newLine;else lines.push(newLine);
+      }
+    }
+    for (const line of lines) addSaleRow(line);
     form.elements.note.value = cart?.note || '';
     updateSaleTotal();
     $('#draft-status').textContent = $$('.sale-row',form).some(row => row.dataset.unresolved) ? 'Draft preserved. Reconnect and update the product list, then choose changed or missing products again before saving.' : cart ? 'Saved draft restored from this device.' : 'Changes are saved on this device as you edit.';
@@ -1046,16 +1193,21 @@ $('#sale-items').addEventListener('click',event => {
   button.closest('.sale-row').remove(); saveDraft();
 });
 $('#sale-form').addEventListener('input', event => { if (event.target.matches('[name="note"]')) { updateSaleNoteRequirement(); saveDraft(); } });
-$('#sale-product-search').addEventListener('input',()=>{
-  for (const row of $$('.sale-row',$('#sale-items'))) {
-    const select=$('.sale-product',row), selected=select.value;
-    select.innerHTML=saleOptions(selected);
-    if (selected) select.value=selected;
-  }
+$('#sale-product-search').addEventListener('input',renderSalesProductSearch);
+$('#sale-product-search').addEventListener('keydown',event=>{if(event.key==='Escape'){event.currentTarget.value='';renderSalesProductSearch();}});
+$('#sales-product-results').addEventListener('click',event=>{
+  const button=event.target.closest('[data-sales-product-id]');
+  if(!button)return;
+  const product=findById(state.products,button.dataset.salesProductId);
+  if(!product)return notify('That product is no longer available. Refresh the product list and try again.');
+  if($('#new-sale').disabled)return notify('Connect or enable offline access before starting a sale.');
+  nextSaleProduct={id:String(product.id),token:product.product_token};
+  $('#sale-product-search').value='';renderSalesProductSearch();$('#new-sale').click();
 });
+document.addEventListener('click',event=>{if(!event.target.closest('.sales-product-picker')){const input=$('#sale-product-search');if(input&&input.value){input.value='';renderSalesProductSearch();}}});
 $('#sale-items').addEventListener('change', event => {
   const priceType=event.target.closest('.sale-price-type');
-  if(priceType){const row=priceType.closest('.sale-row');$('.sale-sold-price',row).value=priceInputValue(baseSalePrice(row));$('.sale-discount',row).value='0.00';syncSaleDiscountFromSoldPrice(row);saveDraft();return;}
+  if(priceType){const row=priceType.closest('.sale-row');$('.sale-discount',row).value='0.00';syncSaleSoldPriceFromDiscount(row);saveDraft();return;}
   const select = event.target.closest('.sale-product'); if (!select) return;
   const row = select.closest('.sale-row'), product = findById(state.products,select.value);
   if (row.dataset.legacy && (!device.online || !device.verifiedCatalog)) {
@@ -1067,9 +1219,8 @@ $('#sale-items').addEventListener('change', event => {
   row.dataset.productToken = product?.product_token || '';
   if (select.value) { delete row.dataset.unresolved; delete row.dataset.legacy; }
   updateSalePriceType(row);
-  $('.sale-sold-price',row).value=priceInputValue(baseSalePrice(row,product));
   $('.sale-discount',row).value='0.00';
-  syncSaleDiscountFromSoldPrice(row);
+  syncSaleSoldPriceFromDiscount(row);
   updateSaleStock(row);
   updateSaleTotal();
   saveDraft();
@@ -1077,10 +1228,9 @@ $('#sale-items').addEventListener('change', event => {
 $('#sale-items').addEventListener('input',event=>{
   const quantity=event.target.closest('.sale-qty');
   if(quantity) updateSaleStock(quantity.closest('.sale-row'));
-  const soldInput=event.target.closest('.sale-sold-price'),discountInput=event.target.closest('.sale-discount');
-  if(soldInput)syncSaleDiscountFromSoldPrice(soldInput.closest('.sale-row'));
+  const discountInput=event.target.closest('.sale-discount');
   if(discountInput)syncSaleSoldPriceFromDiscount(discountInput.closest('.sale-row'));
-  if(quantity||soldInput||discountInput){updateSaleTotal();saveDraft();}
+  if(quantity||discountInput){updateSaleTotal();saveDraft();}
 });
 $('#sale-dialog').addEventListener('cancel',event => { if (editor?.submitting) event.preventDefault(); });
 function showSaleReview(edit,items,snapshots,note){
@@ -1122,7 +1272,7 @@ $('#sale-form').addEventListener('submit', async event => {
     const priceType=$('.sale-price-type',row).value||'retail';
     if(priceType==='wholesale'&&(product.wholesale_price_cents??product.effective_wholesale_price_cents??product.calculated_wholesale_price_cents)==null)return formError(form,'Set a cost price or wholesale price before recording a wholesale sale.');
     if(priceType==='retail'&&product.price_cents==null)return formError(form,'Add a selling price before recording a retail sale.');
-    const soldPrice=parsePrice($('.sale-sold-price',row).value),basePrice=baseSalePrice(row,product);
+    const soldPrice=saleSoldPriceCents(row),basePrice=baseSalePrice(row,product);
     if(!Number.isSafeInteger(soldPrice)||soldPrice<0||soldPrice>1000000000)return formError(form,'Enter a valid sold price per item.');
     if(soldPrice>basePrice)return formError(form,'Sold price cannot be higher than the selected retail or wholesale price.');
     seen.add(productId);items.push({product_id:productId,quantity,price_type:priceType,unit_price_cents:soldPrice,product_token:row.dataset.productToken});snapshots.push({name:product.name,sku:product.sku,original_price_cents:product.price_cents,reference_price_cents:basePrice,price_type:priceType});
@@ -1231,7 +1381,10 @@ async function init() {
     return showAuth('Couldn’t verify your session. Connect to Stocbay and sign in.');
   }
   if (accountOf(session)) return showWorkspace(session,true);
-  showAuth('Sign in online to open your workspace. Sign in as the same user and company to send any saved transactions.');
+  const requested=location.hash.slice(1);
+  if(requested==='login'||requested==='register')showAuth('',requested);
+  else if(requested==='landing-workflow'||requested==='landing-pricing'||!requested){showLanding();void loadPublicPricing();if(requested)requestAnimationFrame(()=>document.getElementById(requested)?.scrollIntoView());}
+  else showAuth('Sign in to open your workspace and continue.', 'login');
   try { await db.forget(); } catch { /* no verified local account is shown */ }
 }
 // Reports are server snapshots only. They are never persisted to the offline cache.
@@ -1241,6 +1394,12 @@ const reportPeriods = {
   week:'This week, Monday to date.',
   month:'This month to date.',
   year:'This year to date.'
+};
+const reportTypes = {
+  'summary':     'Key sales figures, totals and stock snapshot for the period.',
+  'products':    'Every product sold, sorted highest quantity first, with a totals row at the bottom.',
+  'top-sellers': 'The best-performing products ranked by quantity sold and by revenue.',
+  'low-stock':   'Products currently at or below their reorder level.',
 };
 function clearReport() {
   reportGeneration++; reportData = null; reportBusy = false;
@@ -1254,6 +1413,15 @@ function renderReportControls() {
   generate.disabled = !device.online || !canReport() || reportBusy;
   generate.textContent = reportBusy ? 'Creating…' : 'Create report';
   print.disabled = !device.online || !canReport() || !reportData || reportBusy;
+  const typeEl = $('#report-type');
+  if (typeEl) {
+    const typeDesc = $('#report-type-description');
+    if (typeDesc) typeDesc.textContent = reportTypes[typeEl.value] || '';
+    // period selector: hide for low-stock since it's a live snapshot, not period-based
+    const periodLabel = $('#report-period')?.closest('label') || $('#report-period')?.parentElement;
+    const isLowStock = typeEl.value === 'low-stock';
+    if (periodLabel) periodLabel.style.visibility = isLowStock ? 'hidden' : '';
+  }
   $('#report-period-description').textContent = reportPeriods[$('#report-period').value] || '';
   $('#report-connection').textContent = device.online ? 'Connected' : 'Connect to create a report';
   const blocked = device.queue.filter(entry => entry.status === 'blocked').length;
@@ -1264,17 +1432,118 @@ const reportMoney = value => value == null || value === '' || !Number.isFinite(N
 const reportText = value => value == null || value === '' ? '—' : esc(value);
 function reportTable(rows, lowStock = false) {
   if (!Array.isArray(rows) || !rows.length) return '<div class="empty">None to show.</div>';
-  return `<div class="table-wrap"><table><thead><tr><th>Product</th><th>Product code</th>${lowStock ? '<th>Items left</th><th>Show as low at or below</th>' : '<th>Items sold</th><th>Sales total</th>'}</tr></thead><tbody>${rows.map(row => `<tr><td class="product-name">${reportText(row?.name)}</td><td>${reportText(row?.sku)}</td>${lowStock ? `<td>${reportNumber(row?.quantity)}</td><td>${reportNumber(row?.reorder_level)}</td>` : `<td>${reportNumber(row?.units)}</td><td>${reportMoney(row?.revenue_cents)}</td>`}</tr>`).join('')}</tbody></table></div>`;
+  return `<div class="table-wrap"><table><thead><tr><th>Product</th><th>SKU</th>${lowStock ? '<th class="numeric">In stock</th><th class="numeric">Reorder at</th>' : '<th class="numeric">Qty sold</th><th class="numeric">Net sales</th>'}</tr></thead><tbody>${rows.map(row => `<tr><td class="product-name">${reportText(row?.name)}</td><td class="text-muted">${reportText(row?.sku)}</td>${lowStock ? `<td class="numeric">${reportNumber(row?.quantity)}</td><td class="numeric text-muted">${reportNumber(row?.reorder_level)}</td>` : `<td class="numeric">${reportNumber(row?.units)}</td><td class="numeric">${reportMoney(row?.revenue_cents)}</td>`}</tr>`).join('')}</tbody></table></div>`;
 }
 function productSummaryTable(rows) {
   if (!Array.isArray(rows)) return '<div class="empty">Product cost breakdown is unavailable.</div>';
   if (!rows.length) return '<div class="empty">No products sold in this period.</div>';
-  return `<div class="table-wrap"><table><thead><tr><th>Product</th><th>Product code</th><th>Items sold</th><th>Net sales</th><th>Discount given</th><th>Cost of items sold</th><th>Gross profit (before expenses)</th><th>Unknown cost units</th></tr></thead><tbody>${rows.map(row => `<tr><td class="product-name">${reportText(row?.name)}</td><td>${reportText(row?.sku)}</td><td>${reportNumber(row?.units)}</td><td>${reportMoney(row?.revenue_cents)}</td><td>${row?.discount_cents == null ? 'Unknown' : reportMoney(row.discount_cents)}</td><td>${costMoney(row?.cost_total_cents)}</td><td>${profitMoney(row?.gross_profit_cents)}</td><td>${row?.unknown_cost_units == null ? 'Unknown' : reportNumber(row.unknown_cost_units)}</td></tr>`).join('')}</tbody></table></div>`;
+  // Sort highest qty sold first
+  const sorted = [...rows].sort((a, b) => (Number(b?.units) || 0) - (Number(a?.units) || 0));
+  // compute totals
+  let totalUnits = 0, totalRev = 0, totalDisc = 0, totalCost = 0, totalProfit = 0;
+  let discUnknown = false, costUnknown = false, profitUnknown = false;
+  sorted.forEach(r => {
+    totalUnits += Number(r?.units) || 0;
+    totalRev   += Number(r?.revenue_cents) || 0;
+    if (r?.discount_cents == null) discUnknown = true; else totalDisc += Number(r.discount_cents) || 0;
+    if (r?.cost_total_cents == null) costUnknown = true; else totalCost += Number(r.cost_total_cents) || 0;
+    if (r?.gross_profit_cents == null) profitUnknown = true; else totalProfit += Number(r.gross_profit_cents) || 0;
+  });
+  const totalsRow = `<tr class="report-totals-row"><td colspan="2"><strong>Total</strong></td><td class="numeric"><strong>${reportNumber(totalUnits)}</strong></td><td class="numeric"><strong>${reportMoney(totalRev)}</strong></td><td class="numeric"><strong>${discUnknown ? 'Unknown' : reportMoney(totalDisc)}</strong></td><td class="numeric"><strong>${costUnknown ? 'Unknown' : reportMoney(totalCost)}</strong></td><td class="numeric"><strong>${profitUnknown ? 'Unknown' : profitMoney(totalProfit)}</strong></td></tr>`;
+  return `<div class="table-wrap"><table><thead><tr><th>Product</th><th>SKU</th><th class="numeric">Qty sold</th><th class="numeric">Net sales</th><th class="numeric">Discounts</th><th class="numeric">Cost of goods</th><th class="numeric">Gross profit</th></tr></thead><tbody>${sorted.map((row, i) => `<tr><td class="product-name"><span class="rpt-rank">${i + 1}</span>${reportText(row?.name)}</td><td class="text-muted">${reportText(row?.sku)}</td><td class="numeric">${reportNumber(row?.units)}</td><td class="numeric">${reportMoney(row?.revenue_cents)}</td><td class="numeric text-muted">${row?.discount_cents == null ? '<span class="unknown-val">Unknown</span>' : reportMoney(row.discount_cents)}</td><td class="numeric">${costMoney(row?.cost_total_cents)}</td><td class="numeric">${profitMoney(row?.gross_profit_cents)}</td></tr>`).join('')}${totalsRow}</tbody></table></div>`;
+}
+function rptHeader(data, typeLabel) {
+  return `<header class="rpt-header">
+    <div class="rpt-header-meta">
+      <span class="eyebrow">${typeLabel}</span>
+      <h2 class="rpt-company">${reportText(data.company_name)}</h2>
+      <p class="rpt-period">${reportText(data.label)}</p>
+    </div>
+    <div class="rpt-header-dates">
+      <span>${reportText(data.start)}</span>
+      <span class="rpt-date-sep">→</span>
+      <span>${reportText(data.end)}</span>
+      <small>${reportText(data.timezone)}</small>
+    </div>
+  </header>`;
+}
+function rptFooter(data) {
+  return `<footer class="rpt-footer">Generated ${reportText(data.generated_at)} &nbsp;·&nbsp; Confirmed transactions only &nbsp;·&nbsp; Stock as of report time.</footer>`;
 }
 function displayReport(data) {
-  const metrics = [ ['Net sales after discounts',reportMoney(data.total_cents)], ['Discounts given',data.discount_cents == null ? 'Unknown' : reportMoney(data.discount_cents)], ['Sales before discounts',data.sales_before_discount_cents == null ? 'Unknown' : reportMoney(data.sales_before_discount_cents)], ['Sales count',reportNumber(data.sales_count)], ['Items sold',reportNumber(data.units_sold)], ['Average sale',reportMoney(data.average_cents)], ['Cost of items sold',costMoney(data.total_cost_cents)], ['Gross profit (before expenses)',profitMoney(data.gross_profit_cents)], ['Items with unknown cost',data.unknown_cost_units == null ? 'Unknown' : reportNumber(data.unknown_cost_units)], ['Current items in stock',reportNumber(data.inventory_units)], ['Current stock value at selling prices',reportMoney(data.inventory_cents)] ];
-  $('#report-output').innerHTML = `<article class="report-document"><header class="report-document-head"><div class="eyebrow">REPORT</div><h2>${reportText(data.company_name)}</h2><h3>${reportText(data.label)}</h3><p>${reportText(data.start)} to ${reportText(data.end)} · ${reportText(data.timezone)}</p><p>Generated ${reportText(data.generated_at)} · Stock as of report time.</p><p>Includes confirmed transactions only. Net sales reflect the amount actually charged after discounts.</p></header><div class="report-metrics">${metrics.map(([label,value]) => `<div class="metric"><div class="metric-top">${label}</div><div class="metric-value">${value}</div></div>`).join('')}</div><section class="report-section"><h3>Products sold</h3><p class="report-notice">Gross profit is before expenses. Discounts reduce net sales and gross profit. Unknown historical discount data is not zero.</p><div class="panel">${productSummaryTable(data.product_summary)}</div></section><section class="report-section"><h3>Top by quantity</h3><div class="panel">${reportTable(data.top_units)}</div></section><section class="report-section"><h3>Top by net sales</h3><div class="panel">${reportTable(data.top_revenue)}</div></section><section class="report-section"><h3>Low stock</h3><div class="panel">${reportTable(data.low_stock,true)}</div></section></article>`;
+  const type = $('#report-type')?.value || 'summary';
+  const isProfit = v => v != null && v !== '' && Number.isFinite(Number(v));
+  const profitClass = v => isProfit(v) && Number(v) < 0 ? ' rpt-kpi-loss' : isProfit(v) ? ' rpt-kpi-gain' : '';
+  let body = '';
+
+  if (type === 'summary') {
+    const heroKpis = [
+      { label: 'Net sales',    sub: 'after discounts',          value: reportMoney(data.total_cents) },
+      { label: 'Sales',        sub: 'confirmed transactions',   value: reportNumber(data.sales_count) },
+      { label: 'Items sold',   sub: 'units across all products',value: reportNumber(data.units_sold) },
+      { label: 'Gross profit', sub: 'before expenses',          value: isProfit(data.gross_profit_cents) ? profitMoney(data.gross_profit_cents) : 'Unknown', extraClass: profitClass(data.gross_profit_cents) },
+    ];
+    const secondaryStats = [
+      ['Sales before discounts',    data.sales_before_discount_cents == null ? 'Unknown' : reportMoney(data.sales_before_discount_cents)],
+      ['Discounts given',           data.discount_cents == null ? 'Unknown' : reportMoney(data.discount_cents)],
+      ['Average sale',              reportMoney(data.average_cents)],
+      ['Cost of goods sold',        costMoney(data.total_cost_cents)],
+      ['Items in stock now',        reportNumber(data.inventory_units)],
+      ['Stock value (sell price)',  reportMoney(data.inventory_cents)],
+    ];
+    body = `
+      ${rptHeader(data, 'Sales summary')}
+      <div class="rpt-kpi-row">
+        ${heroKpis.map(k => `<div class="rpt-kpi${k.extraClass||''}"><span class="rpt-kpi-label">${k.label}</span><strong class="rpt-kpi-value">${k.value}</strong><span class="rpt-kpi-sub">${k.sub}</span></div>`).join('')}
+      </div>
+      <div class="rpt-secondary-grid">
+        ${secondaryStats.map(([label, value]) => `<div class="rpt-stat"><span class="rpt-stat-label">${label}</span><strong class="rpt-stat-value">${value}</strong></div>`).join('')}
+      </div>
+      ${rptFooter(data)}`;
+
+  } else if (type === 'products') {
+    body = `
+      ${rptHeader(data, 'Products sold — highest to lowest')}
+      <div class="rpt-section">
+        <div class="rpt-section-head">
+          <p>All products sold in this period, ranked from most units sold to fewest. Gross profit is before rent, salaries and other expenses.</p>
+        </div>
+        <div class="panel">${productSummaryTable(data.product_summary)}</div>
+      </div>
+      ${rptFooter(data)}`;
+
+  } else if (type === 'top-sellers') {
+    body = `
+      ${rptHeader(data, 'Top sellers')}
+      <div class="rpt-two-col">
+        <section class="rpt-section">
+          <div class="rpt-section-head"><h3>By quantity sold</h3><p>Products with the most units sold.</p></div>
+          <div class="panel">${reportTable(data.top_units)}</div>
+        </section>
+        <section class="rpt-section">
+          <div class="rpt-section-head"><h3>By net revenue</h3><p>Products with the highest sales value.</p></div>
+          <div class="panel">${reportTable(data.top_revenue)}</div>
+        </section>
+      </div>
+      ${rptFooter(data)}`;
+
+  } else if (type === 'low-stock') {
+    const lowCount = Array.isArray(data.low_stock) ? data.low_stock.length : 0;
+    body = `
+      ${rptHeader(data, 'Low stock')}
+      <div class="rpt-section">
+        <div class="rpt-section-head">
+          <h3>${lowCount} product${lowCount !== 1 ? 's' : ''} need${lowCount === 1 ? 's' : ''} attention</h3>
+          <p>At or below reorder level. Restock before these run out.</p>
+        </div>
+        <div class="panel">${reportTable(data.low_stock, true)}</div>
+      </div>
+      ${rptFooter(data)}`;
+  }
+
+  $('#report-output').innerHTML = `<article class="report-document">${body}</article>`;
 }
+$('#report-type')?.addEventListener('change', () => { renderReportControls(); if (reportData) displayReport(reportData); });
 $('#report-period').addEventListener('change', () => clearReport());
 $('#generate-report').addEventListener('click', async () => {
   if (!device.online || !canReport() || state.view !== 'reports' || reportBusy) return;

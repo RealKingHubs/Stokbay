@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: stockroom
+    name: stocbay
     runtime: python
     plan: free
     autoDeployTrigger: checksPass

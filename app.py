@@ -15,6 +15,7 @@ import os
 import re
 import secrets
 import time
+from threading import Lock
 from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -377,6 +378,33 @@ def paystack_plans():
         ('premium','monthly'): (os.environ.get('PAYSTACK_PLAN_PREMIUM_MONTHLY') or os.environ.get('PAYSTACK_PLAN_MULTI_MONTHLY','')).strip(),
         ('premium','annually'): (os.environ.get('PAYSTACK_PLAN_PREMIUM_ANNUALLY') or os.environ.get('PAYSTACK_PLAN_MULTI_ANNUALLY','')).strip(),
     }
+
+_public_plan_cache = {'expires':0.0,'options':None}
+_public_plan_cache_lock = Lock()
+
+def public_plan_options():
+    """Return only public plan names and prices; never expose payment details."""
+    now=time.monotonic()
+    with _public_plan_cache_lock:
+        if _public_plan_cache['expires']>now and _public_plan_cache['options'] is not None:
+            return list(_public_plan_cache['options'])
+        configured=paystack_plans()
+        catalog={}
+        cache_for=300
+        if any(configured.values()) and os.environ.get('PAYSTACK_SECRET_KEY','').strip():
+            try:
+                found=paystack_request('plan?perPage=100')
+                catalog={row.get('plan_code'):row for row in found if isinstance(row,dict)} if isinstance(found,list) else {}
+                cache_for=900
+            except APIError:
+                cache_for=60
+        options=[]
+        for (tier,interval),code in configured.items():
+            detail=catalog.get(code,{})
+            options.append({'plan':tier,'interval':interval,'available':bool(code and detail),
+                'amount':detail.get('amount'),'currency':detail.get('currency')})
+        _public_plan_cache.update(expires=now+cache_for,options=options)
+        return list(options)
 
 def paystack_request(path, payload=None):
     secret = os.environ.get('PAYSTACK_SECRET_KEY','').strip()
@@ -989,6 +1017,10 @@ class Handler(BaseHTTPRequestHandler):
             try: body = (ROOT / file).read_bytes()
             except OSError: raise APIError(404,'Not found')
             return self.send_data(200, body, mime)
+        if self.command == 'GET' and path == '/api/pricing':
+            options=public_plan_options()
+            configured=bool(options and all(option['available'] for option in options))
+            return self.send_data(200,{'options':options,'prices_configured':configured})
         with connect() as db:
             user = self.auth(db)
             if self.command == 'GET' and path == '/api/session':

@@ -22,7 +22,7 @@ After the first successful start, open the Supabase SQL Editor and run `supabase
 
 ## 2. Local startup
 
-Prerequisite: Python 3.9 or later. On Windows, install Python with **Add python.exe to PATH** enabled, then double-click `RUN_STOCKROOM.bat` in the app folder. Keep its window open while using the app; press Ctrl+C in that window to stop it. The launcher uses the Windows Python launcher (`py`) or falls back to `python` and installs no packages.
+Prerequisite: Python 3.9 or later. On Windows, install Python with **Add python.exe to PATH** enabled, open PowerShell in the app folder, and run `py app.py`. Keep the terminal open while using Stocbay; press Ctrl+C there to stop it. On macOS or Linux, run `python3 app.py` from the app folder.
 
 From a terminal on Windows, macOS or Linux, start the app in the extracted folder with:
 
@@ -44,7 +44,7 @@ To change port or database (macOS/Linux):
 
 ```sh
 export PORT=8080
-export INVENTORY_DB="$HOME/stockroom-data/inventory.db"
+export INVENTORY_DB="$HOME/stocbay-data/inventory.db"
 mkdir -p "$(dirname "$INVENTORY_DB")"
 python3 app.py
 ```
@@ -53,7 +53,7 @@ PowerShell equivalent:
 
 ```powershell
 $env:PORT = '8080'
-$env:INVENTORY_DB = "$HOME\stockroom-data\inventory.db"
+$env:INVENTORY_DB = "$HOME\stocbay-data\inventory.db"
 New-Item -ItemType Directory -Force (Split-Path $env:INVENTORY_DB)
 py app.py
 ```
@@ -68,7 +68,7 @@ Logins are throttled by source IP **and** email, with a 15-minute block after fi
 - **Record stock received or corrections:** Products → Adjust / restock. Owners and managers can enter a positive restock while online or offline; it is saved on the device and synced in queue order. Negative corrections require an online connection and an empty queue. A server-side change that would make stock negative is rejected.
 - **Record a sale:** Sales → New sale; select distinct products and quantities. Edit **Sold price / item** for a discount and add the required note. The displayed total uses the sold prices; the server rechecks price and availability at submission. All sale lines and stock movements commit together. The app does not collect payment.
 - **View history:** Sales shows recorded sales; Overview shows recent stock changes. Movement history is limited to the most recent 100 in the API. Product deletion removes the product's movement history; products with sales cannot be deleted.
-- **Manage access:** An owner uses Team to create a teammate or change their role. Disable access when someone leaves. Managers manage inventory and record sales; staff record sales; viewers read. All roles can view sales and inventory and download the inventory CSV.
+- **Manage access:** An owner uses Team to create a teammate or change their role. Disable access when someone leaves. Managers manage inventory and record sales; staff record sales; viewers read. All roles can view sales and inventory and download the inventory CSV. Cost price and profit are restricted to owners and managers in the UI, API responses, and CSV export.
 - **Export inventory CSV:** use Export CSV. The file contains all company products, not sales. Escape values are used to mitigate spreadsheet formula injection.
 - **Export to Google Sheets:** An owner selects Team → Export to Sheets after the operator has configured that company's spreadsheet as described below. The service must be able to access Google over HTTPS.
 
@@ -100,11 +100,11 @@ Logins are throttled by source IP **and** email, with a 15-minute block after fi
    The spreadsheet ID is the long identifier in the sheet's Google URL between `/d/` and `/edit`. Never map two companies to the same spreadsheet. The exporter rejects duplicate IDs, but an operator must independently verify ownership and access. Do not allow tenants to edit the mapping file.
 6. Start the server with the two paths configured (macOS/Linux example):
    ```sh
-   export GOOGLE_APPLICATION_CREDENTIALS="$HOME/private/stockroom-service-account.json"
-   export SHEETS_MAPPING_FILE="$HOME/private/stockroom-sheet-map.json"
+   export GOOGLE_APPLICATION_CREDENTIALS="$HOME/private/stocbay-service-account.json"
+   export SHEETS_MAPPING_FILE="$HOME/private/stocbay-sheet-map.json"
    python3 app.py
    ```
-   On PowerShell use `$env:GOOGLE_APPLICATION_CREDENTIALS = 'C:\private\stockroom-service-account.json'` and `$env:SHEETS_MAPPING_FILE = 'C:\private\stockroom-sheet-map.json'`, then `py app.py` in the activated environment.
+   On PowerShell use `$env:GOOGLE_APPLICATION_CREDENTIALS = 'C:\private\stocbay-service-account.json'` and `$env:SHEETS_MAPPING_FILE = 'C:\private\stocbay-sheet-map.json'`, then `py app.py` in the activated environment.
 7. As the company owner, open **Team → Export to Sheets**. Check the configured sheet's Inventory and Sales tabs. Use a test company and non-sensitive data for the first verification.
 
 ### Troubleshooting Sheets
@@ -124,7 +124,7 @@ For a simple local backup, stop the app (Ctrl+C), copy `inventory.db` to a secur
 python3 - <<'PY'
 import os, sqlite3, pathlib, datetime
 source = os.environ.get('INVENTORY_DB', 'inventory.db')
-directory = pathlib.Path.home() / 'stockroom-backups'
+directory = pathlib.Path.home() / 'stocbay-backups'
 directory.mkdir(mode=0o700, parents=True, exist_ok=True)
 target = directory / ('inventory-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f') + '.db')
 with sqlite3.connect(source) as src, sqlite3.connect(str(target)) as dst:
@@ -160,17 +160,17 @@ The service has no uptime monitoring, alerts, structured audit trail, email deli
 ### Enable delivery on the server
 
 1. On the host that opens the application's SQLite database, configure a transactional SMTP provider and verify its sender address. Do not paste credentials into the application UI or chat. If the OS lacks IANA timezone data (e.g. some Windows installs), install `tzdata` into the job's Python environment.
-2. Copy `ops/report.env.example` to a private configuration file outside the project, such as `/etc/stockroom/report.env`. Set `INVENTORY_DB` to the same absolute path the app uses. Set `REPORT_SMTP_HOST`, `REPORT_SMTP_PORT`, `REPORT_SMTP_USERNAME`, `REPORT_SMTP_PASSWORD` and `REPORT_FROM_EMAIL`. Use `REPORT_SMTP_TLS=starttls` (often port 587) or `ssl` (often 465). Protect the file so the service user can read it but unrelated users cannot write or read it. `REPORT_TIMEZONE` is global; keep it stable for retries. Leave `REPORT_CURRENCY` unset unless all companies use the same currency; setting it labels the amounts, it does not convert them.
+2. Copy `ops/report.env.example` to a private configuration file outside the project, such as `/etc/stocbay/report.env`. Set `INVENTORY_DB` to the same absolute path the app uses. Set `REPORT_SMTP_HOST`, `REPORT_SMTP_PORT`, `REPORT_SMTP_USERNAME`, `REPORT_SMTP_PASSWORD` and `REPORT_FROM_EMAIL`. Use `REPORT_SMTP_TLS=starttls` (often port 587) or `ssl` (often 465). Protect the file so the service user can read it but unrelated users cannot write or read it. `REPORT_TIMEZONE` is global; keep it stable for retries. Leave `REPORT_CURRENCY` unset unless all companies use the same currency; setting it labels the amounts, it does not convert them.
 3. Preview a test company's data from a private terminal on the server (previews contain confidential data and do not send anything):
    ```sh
-   /srv/stockroom/ops/weekly-report.sh --dry-run
+   /srv/stocbay/ops/weekly-report.sh --dry-run
    ```
-   If the config lives elsewhere, set `STOCKROOM_REPORT_ENV` to its absolute path. Replace `/srv/stockroom` with the installation path. For a live verification, use a test database and test recipients you control. Ensure the host permits outbound TLS SMTP to the provider.
+   If the config lives elsewhere, set `STOCBAY_REPORT_ENV` to its absolute path. The previous `STOCKROOM_REPORT_ENV` variable name is also supported. Replace `/srv/stocbay` with the installation path. For a live verification, use a test database and test recipients you control. Ensure the host permits outbound TLS SMTP to the provider.
 4. Add `ops/crontab.example` to the Stocbay service user's crontab, adjusting the path. The example assumes a scheduler running in **UTC** and runs the weekly report Monday at 07:00 Lagos time and the monthly report on the first day of each month at 07:15 Lagos time, with two later retry opportunities for each. If your scheduler uses a different timezone, adjust the trigger accordingly. On Windows use Task Scheduler with equivalent environment configuration and `py reports.py`. A server that is asleep or off cannot run the job, even if the inventory app is open elsewhere. Check that the scheduler records a successful run; the job runs independently of the web app.
 5. Monitor exit status and the reported sent/failed/skipped counts. Never put `--dry-run` in a shared or persistent log. To recover a missed or partially failed week, run:
    ```sh
-   /srv/stockroom/ops/weekly-report.sh --period weekly --week-start YYYY-MM-DD
-   /srv/stockroom/ops/weekly-report.sh --period monthly --month-start YYYY-MM-01
+   /srv/stocbay/ops/weekly-report.sh --period weekly --week-start YYYY-MM-DD
+   /srv/stocbay/ops/weekly-report.sh --period monthly --month-start YYYY-MM-01
    ```
    Use the local Monday date for a completed week or the first day of a completed calendar month. The job skips recipients already marked sent for that report period and retries unsuccessful deliveries. If SMTP accepted an email before the success was saved, retries can send a duplicate. SMTP acceptance is not a guarantee of inbox delivery; check provider delivery and bounce logs. The sibling `.weekly-report.lock` file is needed to coordinate jobs on the same host; don't remove it while a job may be running.
 
