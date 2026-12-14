@@ -202,7 +202,7 @@ class PostgresConnection:
             raise RuntimeError('DATABASE_URL is set but psycopg is not installed.') from exc
 
         def row_factory(cursor):
-            names = [col.name for col in cursor.description]
+            names = [col.name for col in (cursor.description or ())]
             return lambda values: _HybridRow(names, values)
 
         self._conn = psycopg.connect(url, autocommit=True, row_factory=row_factory)
@@ -252,7 +252,7 @@ class PostgresConnection:
     def _conn_row_factory(self):
         # psycopg's cursor-specific row factory receives column metadata.
         def factory(cursor):
-            names = [col.name for col in cursor.description]
+            names = [col.name for col in (cursor.description or ())]
             return lambda values: _HybridRow(names, values)
         return factory
 

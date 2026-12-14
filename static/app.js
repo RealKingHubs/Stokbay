@@ -17,7 +17,7 @@ const canSeeFinancials = () => ['owner','manager'].includes(state.session?.user.
 const isOwner = () => device.online && state.session?.user.role === 'owner';
 const canManageBilling = () => device.online && state.session?.user.account_role==='owner';
 const canReport = () => ['owner','manager'].includes(state.session?.user.role);
-let reportGeneration = 0, reportData = null, reportBusy = false, businessToDelete = null;
+let reportGeneration = 0, reportData = null, reportBusy = '', businessToDelete = null;
 let toastTimer, lastQueueMarkup, publicPricingOptions = [], publicPricingPeriod = 'monthly';
 function notify(message) { const node = $('#toast'); node.textContent = message; node.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { node.hidden = true; }, 4500); }
 function formError(form, message = '') { const el = $('.form-error', form); if (el) { el.textContent = message; el.hidden = !message; } }
@@ -135,6 +135,11 @@ function showLanding() {
   $('#workspace').hidden=true;
   $('#loading').hidden=true;
 }
+function returnToLanding() {
+  history.replaceState(history.state,'',location.pathname+location.search);
+  showLanding();
+  void loadPublicPricing();
+}
 async function loadPublicPricing() {
   const note=$('#public-pricing-note');
   try {
@@ -209,6 +214,7 @@ function updateWorkspace() {
   if (!canReport()) { clearReport(); if (state.view === 'reports') navigate('overview'); }
   $('#team-nav').hidden = !isOwner(); $$('.can-manage').forEach(el => el.hidden = !canManage()); $$('.can-sell').forEach(el => el.hidden = !canSell());
   $('#csv-export').hidden = !device.online;
+  $('#sales-csv-export').hidden = !device.online;
   $('#logout').textContent = device.online ? 'Sign out' : 'Lock offline access';
   $('#logout').title = device.online ? 'Sign out' : 'Lock offline access';
   $('#logout').setAttribute('aria-label',$('#logout').title);
@@ -411,7 +417,7 @@ $$('[data-plan]').forEach(button=>button.addEventListener('click',async event=>{
   try {const result=await api('/api/billing/checkout',{method:'POST',body:{plan:b.dataset.plan,interval:b.dataset.interval}});location.assign(result.authorization_url);}
   catch(error){notify(error.message||'Could not start checkout.');setBusy(b,false);}
 }));
-$$('.auth-tab').forEach(tab => tab.addEventListener('click', () => { const register = tab.dataset.auth === 'register'; $$('.auth-tab').forEach(t => { const on = t === tab; t.classList.toggle('active', on); t.setAttribute('aria-pressed', String(on)); }); $('#register-fields').hidden = !register; const form = $('#auth-form'); form.elements.company.required = register; form.elements.name.required = register; form.elements.password.minLength = register ? 6 : 0; form.elements.password.autocomplete = register ? 'new-password' : 'current-password'; $('#password-hint').hidden = !register; $('#auth-title').textContent = register ? 'Create your workspace' : 'Welcome back'; $('#auth-subtitle').textContent = register ? 'Start with a 3-month Standard trial for your account.' : 'Sign in to your company workspace.'; $('button[type=submit]',form).innerHTML = register ? 'Create workspace <span>↗</span>' : 'Sign in <span>↗</span>'; formError(form); }));
+$$('.auth-tab').forEach(tab => tab.addEventListener('click', () => { const register = tab.dataset.auth === 'register'; $$('.auth-tab').forEach(t => { const on = t === tab; t.classList.toggle('active', on); t.setAttribute('aria-pressed', String(on)); }); $('#register-fields').hidden = !register; const form = $('#auth-form'); form.elements.company.required = register; form.elements.name.required = register; form.elements.password.minLength = register ? 6 : 0; form.elements.password.autocomplete = register ? 'new-password' : 'current-password'; $('#password-hint').hidden = !register; $('#auth-title').textContent = register ? 'Create your workspace' : 'Welcome back'; $('button[type=submit]',form).innerHTML = register ? 'Create workspace <span>↗</span>' : 'Sign in <span>↗</span>'; formError(form); }));
 function enterAuth(mode) { const target=`#${mode==='register'?'register':'login'}`; if(location.hash===target)showAuth('',mode);else location.hash=target; }
 $('#landing').addEventListener('click',event=>{const button=event.target.closest('[data-entry-auth]');if(button)enterAuth(button.dataset.entryAuth);});
 $('#auth-form').addEventListener('submit', async event => { event.preventDefault(); const form = event.currentTarget; if (!form.reportValidity()) return; const register = $('.auth-tab.active').dataset.auth === 'register'; const body = {email:form.elements.email.value.trim(),password:form.elements.password.value}; if (register) { body.company = form.elements.company.value.trim(); body.name = form.elements.name.value.trim(); if (!body.company || !body.name) return formError(form,'Please complete all required fields.'); } const button = $('button[type=submit]',form); formError(form); setBusy(button,true); try { const session = await api(register ? '/api/register' : '/api/login',{method:'POST',body}); const confirmed = await onlineSession(); if (!accountOf(session) || accountOf(confirmed) !== accountOf(session) || confirmed.csrf_token !== session.csrf_token) throw stale(); form.reset(); signal('account'); await showWorkspace(confirmed,true); } catch (error) { formError(form,error.message); } finally { setBusy(button,false); } });
@@ -427,7 +433,7 @@ $('#logout').addEventListener('click', async () => {
   try {
     await api('/api/logout',{method:'POST'}); requireCurrent(ctx);
     try { localStorage.setItem('stockroom-offline-disabled','1'); } catch { /* IDB still controls the hint */ }
-    showAuth('Signed out. Saved transactions and drafts were not deleted.');
+    returnToLanding();
     try { await db.forget(ctx.account); }
     catch { $('#auth-status').textContent = 'Signed out on the server, but offline data could not be cleared. Do not leave a shared browser with this site data accessible.'; }
     signal('account');
@@ -523,7 +529,7 @@ function renderOverview() {
   }
   if (state.errors.movements) $('#activity').innerHTML = failed('movements');
   else if (!state.movements.length) $('#activity').innerHTML = '<div class="empty"><strong>No activity yet.</strong>Stock changes and sales will appear here.</div>';
-  else $('#activity').innerHTML = `<div class="table-wrap"><table><thead><tr><th>Product</th><th>Reason</th><th class="numeric">Change</th><th class="numeric">After</th><th>Date</th></tr></thead><tbody>${state.movements.slice(0,8).map(m => `<tr><td><span class="product-name">${esc(m.name)}</span><span class="subline">${esc(m.sku)}</span></td><td>${esc(m.reason)}</td><td class="numeric">${m.delta > 0 ? '+' : ''}${number(m.delta)}</td><td class="numeric">${number(m.quantity_after)}</td><td>${esc(compactDate(m.created_at))}</td></tr>`).join('')}</tbody></table></div>`;
+  else $('#activity').innerHTML = `<div class="table-wrap" role="region" aria-label="Recent activity table" tabindex="0"><table><thead><tr><th>Product</th><th>Reason</th><th class="numeric">Change</th><th class="numeric">After</th><th>Date</th></tr></thead><tbody>${state.movements.slice(0,8).map(m => `<tr><td><span class="product-name">${esc(m.name)}</span><span class="subline">${esc(m.sku)}</span></td><td>${esc(m.reason)}</td><td class="numeric">${m.delta > 0 ? '+' : ''}${number(m.delta)}</td><td class="numeric">${number(m.quantity_after)}</td><td>${esc(compactDate(m.created_at))}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function renderProducts() {
   $('#product-count').textContent = number(state.products.length);
@@ -600,7 +606,7 @@ function renderSales() {
     </div>
   </header>
   ${s.note ? `<div class="inv-note"><span>Note</span>${esc(s.note)}</div>` : ''}
-  <div class="table-wrap">
+  <div class="table-wrap" role="region" aria-label="Sale items" tabindex="0">
     <table class="inv-table">
       <thead>
         <tr>
@@ -623,7 +629,7 @@ function renderSales() {
     ? state.sales.map(saleInvoice).join('')
     : '<div class="empty"><strong>No sales yet.</strong>Sales will appear here.</div>';
 }
-function renderTeam() { if (!isOwner()) return; $('#team-count').textContent = state.users.length ? number(state.users.length) : ''; if (state.errors.users) return void ($('#team-list').innerHTML = failed('users')); $('#team-list').innerHTML = state.users.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>${state.users.map(u => `<tr><td class="product-name">${esc(u.name)}</td><td>${esc(u.email)}</td><td>${u.role === 'owner' ? '<span class="badge">Owner</span>' : `<label class="sr-only" for="role-${esc(u.id)}">Role for ${esc(u.name)}</label><select class="role-select" id="role-${esc(u.id)}" data-role-id="${esc(u.id)}">${['manager','staff','viewer'].map(r => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${cap(r)}</option>`).join('')}</select>`}</td><td>${u.role !== 'owner' ? `<div class="row-actions"><button class="destructive" data-action="disable-user" data-id="${esc(u.id)}">Disable</button></div>` : '—'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty"><strong>No teammates yet.</strong>Add a teammate to get started.</div>'; }
+function renderTeam() { if (!isOwner()) return; $('#team-count').textContent = state.users.length ? number(state.users.length) : ''; if (state.errors.users) return void ($('#team-list').innerHTML = failed('users')); $('#team-list').innerHTML = state.users.length ? `<div class="table-wrap" role="region" aria-label="Team table" tabindex="0"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>${state.users.map(u => `<tr><td class="product-name">${esc(u.name)}</td><td>${esc(u.email)}</td><td>${u.role === 'owner' ? '<span class="badge">Owner</span>' : `<label class="sr-only" for="role-${esc(u.id)}">Role for ${esc(u.name)}</label><select class="role-select" id="role-${esc(u.id)}" data-role-id="${esc(u.id)}">${['manager','staff','viewer'].map(r => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${cap(r)}</option>`).join('')}</select>`}</td><td>${u.role !== 'owner' ? `<div class="row-actions"><button class="destructive" data-action="disable-user" data-id="${esc(u.id)}">Disable</button></div>` : '—'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty"><strong>No teammates yet.</strong>Add a teammate to get started.</div>'; }
 function renderAll() { renderOverview(); renderProducts(); renderSales(); renderTeam(); renderSync(); }
 $('#product-search').addEventListener('input',renderProducts);
 $('#product-filter').addEventListener('change',renderProducts);
@@ -744,14 +750,13 @@ $('#add-user').addEventListener('click', () => { if (!isOwner()) return; $('#use
 $('#user-form').addEventListener('input', () => formError($('#user-form')));
 $('#user-form').addEventListener('submit', async event => { event.preventDefault(); const f = event.currentTarget; if (!f.reportValidity()) return; const body = {name:f.elements.name.value.trim(),email:f.elements.email.value.trim(),password:f.elements.password.value,role:f.elements.role.value}; if (!body.name) return formError(f,'Enter a name.'); if (body.password && (body.password.length < 6 || body.password.length > 256)) return formError(f,'Password must be 6 to 256 characters'); const b = $('button[type=submit]',f); setBusy(b,true); formError(f); try { await api('/api/users',{method:'POST',body}); $('#user-dialog').close(); await refresh(['users']); notify('Teammate added.'); } catch (error) { formError(f,error.message); } finally { setBusy(b,false); } });
 $('#team-list').addEventListener('change', async event => { const el = event.target.closest('[data-role-id]'); if (!el || !isOwner()) return; const user = findById(state.users,el.dataset.roleId); if (!user) return; el.disabled = true; try { await api(`/api/users/${encodeURIComponent(user.id)}/role`,{method:'POST',body:{role:el.value}}); await refresh(['users']); notify('Role updated.'); } catch (error) { el.value = user.role; notify(error.message); } finally { el.disabled = false; } });
-$('#sheets-export').addEventListener('click', async event => { const b = event.currentTarget; setBusy(b,true,'Exporting…'); try { await api('/api/sheets/export',{method:'POST'}); notify('Export to Sheets completed.'); } catch (error) { notify(error.message); } finally { setBusy(b,false); } });
 
 // Keep locally saved transactions visible separately from confirmed server history.
 function renderSync() {
   if (!state.session) return;
   const blocked = device.queue.filter(entry => entry.status === 'blocked').length;
   const pending = device.queue.length - blocked;
-  const title = device.online ? 'Online' : 'Offline / server not verified';
+  const title = device.online ? 'Online' : 'Offline';
   $('.sync-panel').dataset.mode = !device.storage ? 'error' : device.online ? 'online' : 'offline';
   const statusText = `${title} · ${device.syncing ? 'Checking saved changes' : `${pending} pending, ${blocked} blocked`}`;
   if ($('#sync-status').textContent !== statusText) $('#sync-status').textContent = statusText;
@@ -775,7 +780,7 @@ function renderSync() {
   const markup = device.queue.length ? device.queue.map(entry => {
     const restock = entry.type === 'restock';
     const lines = restock
-      ? `<li>${esc(queueProductName(entry.product_id,entry.body.product_token,entry.product_snapshot))} ? +${number(entry.body.delta)} ? Cost price: ${entry.body.purchase_cost_cents == null ? 'keep saved price (if known)' : costMoney(entry.body.purchase_cost_cents)}</li>`
+      ? `<li>${esc(queueProductName(entry.product_id,entry.body.product_token,entry.product_snapshot))} · +${number(entry.body.delta)} · Cost price: ${entry.body.purchase_cost_cents == null ? 'keep saved price (if known)' : costMoney(entry.body.purchase_cost_cents)}</li>`
       : (entry.body.items || []).map((item,index) => {
           const snapshot=entry.item_snapshots?.[index]||{};
           const reference=snapshot.reference_price_cents;
@@ -913,6 +918,20 @@ $('#csv-export').addEventListener('click', async () => {
     if ((await verified(ctx)).csrf_token !== session.csrf_token) throw stale();
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a'); link.href = url; link.download = 'stocbay-inventory.csv'; link.click();
+    setTimeout(() => URL.revokeObjectURL(url),1000);
+  } catch (error) { if (current(ctx)) notify(error.message); }
+});
+$('#sales-csv-export').addEventListener('click', async () => {
+  if (!device.online) return;
+  const ctx = context();
+  try {
+    const session = await verified(ctx);
+    const response = await request('/api/sales/export.csv',{headers:syncHeaders(session.user)});
+    if (!response.ok) throw httpError(response,await responseData(response));
+    const blob = await response.blob();
+    if ((await verified(ctx)).csrf_token !== session.csrf_token) throw stale();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a'); link.href = url; link.download = 'stocbay-sales.csv'; link.click();
     setTimeout(() => URL.revokeObjectURL(url),1000);
   } catch (error) { if (current(ctx)) notify(error.message); }
 });
@@ -1256,7 +1275,7 @@ $('#sale-form').addEventListener('submit', async event => {
   const edit=editor,form=event.currentTarget;
   if(!edit||!current(edit.ctx)||edit.submitting||!canSell())return;
   if(!device.storage)return formError(form,'Device storage is unavailable. Nothing was sent.');
-  if(!device.online&&!device.trusted)return formError(form,'Connect to queue this sale or enable offline access when you?re back online.');
+  if(!device.online&&!device.trusted)return formError(form,'Connect to queue this sale or enable offline access when you’re back online.');
   if($$('.sale-row',form).some(row=>row.dataset.unresolved))return formError(form,'Product changed or is missing. Reconnect, update the product list, and choose each product again.');
   if(edit.legacy&&(!device.online||!device.verifiedCatalog))return formError(form,'Reconnect and update the product list before saving this old draft.');
   const stockValid=$$('.sale-row',form).map(updateSaleStock).every(Boolean);
@@ -1289,7 +1308,7 @@ $('#confirm-sale').addEventListener('click',async()=>{
   const edit=editor,form=$('#sale-form'),sale=edit?.pendingSale;
   if(!edit||!sale||!$('#sale-confirm-check').checked||!current(edit.ctx)||edit.submitting||!canSell())return;
   if(!device.storage)return formError(form,'Device storage is unavailable. Nothing was sent.');
-  if(!device.online&&!device.trusted)return formError(form,'Connect to queue this sale or enable offline access when you?re back online.');
+  if(!device.online&&!device.trusted)return formError(form,'Connect to queue this sale or enable offline access when you’re back online.');
   for(const line of sale.items){
     const product=findById(estimatedProducts(),line.product_id);
     if(!sameProduct(findById(state.products,line.product_id),line.product_token))return formError(form,'A product changed while reviewing. Go back and choose it again.');
@@ -1297,7 +1316,7 @@ $('#confirm-sale').addEventListener('click',async()=>{
       return formError(form,product.quantity===0?'This product is out of stock. Restock it before saving the sale.':`Only ${number(product.quantity)} in stock. Restock before selling more.`);
     }
   }
-  edit.submitting=true;form.inert=true;formError(form);$('#draft-status').textContent='Saving sale to this device?';setBusy($('#confirm-sale'),true,'Saving?');
+  edit.submitting=true;form.inert=true;formError(form);$('#draft-status').textContent='Saving sale…';setBusy($('#confirm-sale'),true,'Saving…');
   try{
     await edit.tail;requireCurrent(edit.ctx);
     const id=db.uuid();
@@ -1387,171 +1406,132 @@ async function init() {
   else showAuth('Sign in to open your workspace and continue.', 'login');
   try { await db.forget(); } catch { /* no verified local account is shown */ }
 }
-// Reports are server snapshots only. They are never persisted to the offline cache.
-const reportPeriods = {
-  day:'Today so far.',
-  '3days':'Today plus two prior calendar days.',
-  week:'This week, Monday to date.',
-  month:'This month to date.',
-  year:'This year to date.'
-};
-const reportTypes = {
-  'summary':     'Key sales figures, totals and stock snapshot for the period.',
-  'products':    'Every product sold, sorted highest quantity first, with a totals row at the bottom.',
-  'top-sellers': 'The best-performing products ranked by quantity sold and by revenue.',
-  'low-stock':   'Products currently at or below their reorder level.',
-};
+// Report data stays in memory and is cleared on a workspace/connection change.
+const reportTypes = {'summary':'Sales summary', 'products':'Sales by product', 'top-sellers':'Top sellers', 'low-stock':'Low stock'};
+const reportPeriods = {day:'Today', '3days':'Last 3 days', week:'This week', month:'This month', year:'This year'};
+const selectedReport = () => $('#report-type').value;
+const selectedReportPeriod = () => selectedReport() === 'low-stock' ? 'stock' : $('#report-period').value;
+const reportPlaceholder = '<div class="rpt-placeholder"><strong>No report yet</strong><p>Choose a report and select Create report.</p></div>';
+function reportError(message = '') {
+  const error = $('#report-error'); error.textContent = message; error.hidden = !message;
+}
 function clearReport() {
-  reportGeneration++; reportData = null; reportBusy = false;
-  const output = $('#report-output'); if (output) output.replaceChildren();
-  const error = $('#report-error'); if (error) { error.textContent = ''; error.hidden = true; }
-  renderReportControls();
+  reportGeneration++; reportData = null; reportBusy = '';
+  $('#report-output').innerHTML = reportPlaceholder;
+  $('#report-status').textContent = '';
+  reportError(); renderReportControls();
 }
 function renderReportControls() {
   const generate = $('#generate-report'), print = $('#print-report');
-  if (!generate || !print) return;
-  generate.disabled = !device.online || !canReport() || reportBusy;
-  generate.textContent = reportBusy ? 'Creating…' : 'Create report';
-  print.disabled = !device.online || !canReport() || !reportData || reportBusy;
-  const typeEl = $('#report-type');
-  if (typeEl) {
-    const typeDesc = $('#report-type-description');
-    if (typeDesc) typeDesc.textContent = reportTypes[typeEl.value] || '';
-    // period selector: hide for low-stock since it's a live snapshot, not period-based
-    const periodLabel = $('#report-period')?.closest('label') || $('#report-period')?.parentElement;
-    const isLowStock = typeEl.value === 'low-stock';
-    if (periodLabel) periodLabel.style.visibility = isLowStock ? 'hidden' : '';
-  }
-  $('#report-period-description').textContent = reportPeriods[$('#report-period').value] || '';
-  $('#report-connection').textContent = device.online ? 'Connected' : 'Connect to create a report';
+  generate.disabled = !device.online || !canReport() || device.syncing || Boolean(reportBusy);
+  generate.textContent = reportBusy === 'create' ? 'Creating…' : reportData ? 'Refresh report' : 'Create report';
+  print.disabled = !device.online || !canReport() || !reportData || Boolean(reportBusy);
+  print.textContent = reportBusy === 'print' ? 'Preparing…' : 'Print / Save PDF';
+  const stockOnly = selectedReport() === 'low-stock';
+  $('#report-period-field').hidden = stockOnly;
+  $('#report-period').disabled = stockOnly;
+  const offline = $('#report-connection');
+  offline.textContent = device.online ? '' : 'Connect to create or print a report.';
+  offline.hidden = device.online;
   const blocked = device.queue.filter(entry => entry.status === 'blocked').length;
-  $('#report-queue').textContent = device.storage ? `${device.queue.length} unsynced · ${blocked} blocked` : 'Saved changes unavailable';
+  const pending = device.queue.length - blocked;
+  const queue = $('#report-queue');
+  queue.textContent = !device.storage ? 'This device couldn’t check for unsynced changes.' : device.queue.length
+    ? `Not in a new report: ${[pending ? `${pending} pending` : '', blocked ? `${blocked} blocked` : ''].filter(Boolean).join(', ')} on this device. Sync before creating a report.` : '';
+  queue.hidden = !queue.textContent;
 }
-const reportNumber = value => value == null || value === '' || !Number.isFinite(Number(value)) ? '—' : number(value);
-const reportMoney = value => value == null || value === '' || !Number.isFinite(Number(value)) ? '—' : money(value);
-const reportText = value => value == null || value === '' ? '—' : esc(value);
-function reportTable(rows, lowStock = false) {
-  if (!Array.isArray(rows) || !rows.length) return '<div class="empty">None to show.</div>';
-  return `<div class="table-wrap"><table><thead><tr><th>Product</th><th>SKU</th>${lowStock ? '<th class="numeric">In stock</th><th class="numeric">Reorder at</th>' : '<th class="numeric">Qty sold</th><th class="numeric">Net sales</th>'}</tr></thead><tbody>${rows.map(row => `<tr><td class="product-name">${reportText(row?.name)}</td><td class="text-muted">${reportText(row?.sku)}</td>${lowStock ? `<td class="numeric">${reportNumber(row?.quantity)}</td><td class="numeric text-muted">${reportNumber(row?.reorder_level)}</td>` : `<td class="numeric">${reportNumber(row?.units)}</td><td class="numeric">${reportMoney(row?.revenue_cents)}</td>`}</tr>`).join('')}</tbody></table></div>`;
+const reportNumber = value => Number.isSafeInteger(value) ? number(value) : '—';
+const reportMoney = value => value == null ? 'Unknown' : money(value);
+function reportDate(value, zone) {
+  const d = new Date(value);
+  if (!Number.isFinite(d.getTime())) return 'Unavailable';
+  try {
+    return new Intl.DateTimeFormat('en-GB', {timeZone:zone, day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'}).format(d);
+  } catch { return String(value); }
 }
-function productSummaryTable(rows) {
-  if (!Array.isArray(rows)) return '<div class="empty">Product cost breakdown is unavailable.</div>';
-  if (!rows.length) return '<div class="empty">No products sold in this period.</div>';
-  // Sort highest qty sold first
-  const sorted = [...rows].sort((a, b) => (Number(b?.units) || 0) - (Number(a?.units) || 0));
-  // compute totals
-  let totalUnits = 0, totalRev = 0, totalDisc = 0, totalCost = 0, totalProfit = 0;
-  let discUnknown = false, costUnknown = false, profitUnknown = false;
-  sorted.forEach(r => {
-    totalUnits += Number(r?.units) || 0;
-    totalRev   += Number(r?.revenue_cents) || 0;
-    if (r?.discount_cents == null) discUnknown = true; else totalDisc += Number(r.discount_cents) || 0;
-    if (r?.cost_total_cents == null) costUnknown = true; else totalCost += Number(r.cost_total_cents) || 0;
-    if (r?.gross_profit_cents == null) profitUnknown = true; else totalProfit += Number(r.gross_profit_cents) || 0;
-  });
-  const totalsRow = `<tr class="report-totals-row"><td colspan="2"><strong>Total</strong></td><td class="numeric"><strong>${reportNumber(totalUnits)}</strong></td><td class="numeric"><strong>${reportMoney(totalRev)}</strong></td><td class="numeric"><strong>${discUnknown ? 'Unknown' : reportMoney(totalDisc)}</strong></td><td class="numeric"><strong>${costUnknown ? 'Unknown' : reportMoney(totalCost)}</strong></td><td class="numeric"><strong>${profitUnknown ? 'Unknown' : profitMoney(totalProfit)}</strong></td></tr>`;
-  return `<div class="table-wrap"><table><thead><tr><th>Product</th><th>SKU</th><th class="numeric">Qty sold</th><th class="numeric">Net sales</th><th class="numeric">Discounts</th><th class="numeric">Cost of goods</th><th class="numeric">Gross profit</th></tr></thead><tbody>${sorted.map((row, i) => `<tr><td class="product-name"><span class="rpt-rank">${i + 1}</span>${reportText(row?.name)}</td><td class="text-muted">${reportText(row?.sku)}</td><td class="numeric">${reportNumber(row?.units)}</td><td class="numeric">${reportMoney(row?.revenue_cents)}</td><td class="numeric text-muted">${row?.discount_cents == null ? '<span class="unknown-val">Unknown</span>' : reportMoney(row.discount_cents)}</td><td class="numeric">${costMoney(row?.cost_total_cents)}</td><td class="numeric">${profitMoney(row?.gross_profit_cents)}</td></tr>`).join('')}${totalsRow}</tbody></table></div>`;
+const reportProduct = row => `<strong>${esc(row.name)}</strong><small>${esc(row.sku || 'No code')}</small>`;
+const reportProfit = value => value == null ? 'Unknown' : value < 0 ? `<span class="rpt-loss">${reportMoney(value)}</span>` : reportMoney(value);
+function reportTable(title, rows, columns, {empty = 'No sales in this period.', totals = null, wide = false} = {}) {
+  if (!rows.length) return `<p class="rpt-empty">${empty}</p>`;
+  const cells = values => columns.map(([label], index) => `<td role="cell" class="${index ? 'numeric' : 'rpt-product'}">${index ? `<span aria-hidden="true" class="rpt-cell-label">${label}</span>` : ''}<span>${values[index]}</span></td>`).join('');
+  return `<div class="rpt-table-box"><table class="rpt-table${wide ? ' rpt-table-wide' : ''}" role="table" aria-label="${title}">
+    <thead role="rowgroup"><tr role="row">${columns.map(([label], index) => `<th role="columnheader" scope="col" class="${index ? 'numeric' : ''}">${label}</th>`).join('')}</tr></thead>
+    <tbody role="rowgroup">${rows.map((row, i) => `<tr role="row">${cells(columns.map(([, format]) => format(row, i)))}</tr>`).join('')}</tbody>
+    ${totals ? `<tfoot role="rowgroup"><tr role="row">${cells(totals)}</tr></tfoot>` : ''}
+  </table></div>`;
 }
-function rptHeader(data, typeLabel) {
+function rptHeader(data, type) {
+  const stamp = value => `<time datetime="${esc(value)}">${esc(reportDate(value, data.timezone))}</time>`;
   return `<header class="rpt-header">
-    <div class="rpt-header-meta">
-      <span class="eyebrow">${typeLabel}</span>
-      <h2 class="rpt-company">${reportText(data.company_name)}</h2>
-      <p class="rpt-period">${reportText(data.label)}</p>
-    </div>
-    <div class="rpt-header-dates">
-      <span>${reportText(data.start)}</span>
-      <span class="rpt-date-sep">→</span>
-      <span>${reportText(data.end)}</span>
-      <small>${reportText(data.timezone)}</small>
-    </div>
+    <div><p class="rpt-business">${esc(data.company_name)}</p><h2>${reportTypes[type]}</h2></div>
+    <dl class="rpt-dates">${type === 'low-stock' ? `<div><dt>Stock as of</dt><dd>${stamp(data.generated_at)}</dd></div>` :
+      `<div><dt>From</dt><dd>${stamp(data.start)}</dd></div><div><dt>Through</dt><dd>${stamp(data.end)}</dd></div>`}
+      <div><dt>Time zone</dt><dd>${esc(data.timezone)}</dd></div>
+    </dl>
   </header>`;
 }
-function rptFooter(data) {
-  return `<footer class="rpt-footer">Generated ${reportText(data.generated_at)} &nbsp;·&nbsp; Confirmed transactions only &nbsp;·&nbsp; Stock as of report time.</footer>`;
+function reportStats(entries, css = '') {
+  return `<dl class="rpt-stats ${css}">${entries.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>`;
 }
-function displayReport(data) {
-  const type = $('#report-type')?.value || 'summary';
-  const isProfit = v => v != null && v !== '' && Number.isFinite(Number(v));
-  const profitClass = v => isProfit(v) && Number(v) < 0 ? ' rpt-kpi-loss' : isProfit(v) ? ' rpt-kpi-gain' : '';
-  let body = '';
-
-  if (type === 'summary') {
-    const heroKpis = [
-      { label: 'Net sales',    sub: 'after discounts',          value: reportMoney(data.total_cents) },
-      { label: 'Sales',        sub: 'confirmed transactions',   value: reportNumber(data.sales_count) },
-      { label: 'Items sold',   sub: 'units across all products',value: reportNumber(data.units_sold) },
-      { label: 'Gross profit', sub: 'before expenses',          value: isProfit(data.gross_profit_cents) ? profitMoney(data.gross_profit_cents) : 'Unknown', extraClass: profitClass(data.gross_profit_cents) },
-    ];
-    const secondaryStats = [
-      ['Sales before discounts',    data.sales_before_discount_cents == null ? 'Unknown' : reportMoney(data.sales_before_discount_cents)],
-      ['Discounts given',           data.discount_cents == null ? 'Unknown' : reportMoney(data.discount_cents)],
-      ['Average sale',              reportMoney(data.average_cents)],
-      ['Cost of goods sold',        costMoney(data.total_cost_cents)],
-      ['Items in stock now',        reportNumber(data.inventory_units)],
-      ['Stock value (sell price)',  reportMoney(data.inventory_cents)],
-    ];
-    body = `
-      ${rptHeader(data, 'Sales summary')}
-      <div class="rpt-kpi-row">
-        ${heroKpis.map(k => `<div class="rpt-kpi${k.extraClass||''}"><span class="rpt-kpi-label">${k.label}</span><strong class="rpt-kpi-value">${k.value}</strong><span class="rpt-kpi-sub">${k.sub}</span></div>`).join('')}
-      </div>
-      <div class="rpt-secondary-grid">
-        ${secondaryStats.map(([label, value]) => `<div class="rpt-stat"><span class="rpt-stat-label">${label}</span><strong class="rpt-stat-value">${value}</strong></div>`).join('')}
-      </div>
-      ${rptFooter(data)}`;
-
-  } else if (type === 'products') {
-    body = `
-      ${rptHeader(data, 'Products sold — highest to lowest')}
-      <div class="rpt-section">
-        <div class="rpt-section-head">
-          <p>All products sold in this period, ranked from most units sold to fewest. Gross profit is before rent, salaries and other expenses.</p>
-        </div>
-        <div class="panel">${productSummaryTable(data.product_summary)}</div>
-      </div>
-      ${rptFooter(data)}`;
-
-  } else if (type === 'top-sellers') {
-    body = `
-      ${rptHeader(data, 'Top sellers')}
-      <div class="rpt-two-col">
-        <section class="rpt-section">
-          <div class="rpt-section-head"><h3>By quantity sold</h3><p>Products with the most units sold.</p></div>
-          <div class="panel">${reportTable(data.top_units)}</div>
-        </section>
-        <section class="rpt-section">
-          <div class="rpt-section-head"><h3>By net revenue</h3><p>Products with the highest sales value.</p></div>
-          <div class="panel">${reportTable(data.top_revenue)}</div>
-        </section>
-      </div>
-      ${rptFooter(data)}`;
-
-  } else if (type === 'low-stock') {
-    const lowCount = Array.isArray(data.low_stock) ? data.low_stock.length : 0;
-    body = `
-      ${rptHeader(data, 'Low stock')}
-      <div class="rpt-section">
-        <div class="rpt-section-head">
-          <h3>${lowCount} product${lowCount !== 1 ? 's' : ''} need${lowCount === 1 ? 's' : ''} attention</h3>
-          <p>At or below reorder level. Restock before these run out.</p>
-        </div>
-        <div class="panel">${reportTable(data.low_stock, true)}</div>
-      </div>
-      ${rptFooter(data)}`;
+function reportNotes(data, profitability) {
+  const notes = [];
+  if (profitability) {
+    if (data.unknown_cost_units > 0) notes.push(`Cost is missing for ${reportNumber(data.unknown_cost_units)} sold items. Total cost and gross profit are unknown.`);
+    if (data.unknown_discount_units > 0) notes.push(`Discount details are missing for ${reportNumber(data.unknown_discount_units)} sold items. Net sales are still shown.`);
+    notes.push('Gross profit is net sales minus the cost of items sold. It excludes other business expenses.');
   }
-
-  $('#report-output').innerHTML = `<article class="report-document">${body}</article>`;
+  return notes.map(note => `<p class="rpt-note">${note}</p>`).join('');
 }
-$('#report-type')?.addEventListener('change', () => { renderReportControls(); if (reportData) displayReport(reportData); });
-$('#report-period').addEventListener('change', () => clearReport());
-$('#generate-report').addEventListener('click', async () => {
-  if (!device.online || !canReport() || state.view !== 'reports' || reportBusy) return;
+function displayReport(data, type) {
+  const num = reportNumber, cash = reportMoney;
+  const section = (title, content) => `<section class="rpt-section"><h3>${title}</h3>${content}</section>`;
+  const products = ['Product', reportProduct];
+  const units = ['Units sold', row => num(row.units)];
+  const sales = ['Net sales', row => cash(row.revenue_cents)];
+  let content;
+  if (type === 'summary') {
+    content = `<div class="rpt-body">
+      ${reportStats([['Net sales', cash(data.total_cents)], ['Sales recorded',num(data.sales_count)], ['Units sold',num(data.units_sold)], ['Gross profit',reportProfit(data.gross_profit_cents)]], 'rpt-lead-stats')}
+      ${section('Sales breakdown', reportStats([['Sales before discounts',cash(data.sales_before_discount_cents)], ['Discounts',cash(data.discount_cents)], ['Average sale',data.sales_count ? cash(data.average_cents) : '—'], ['Cost of items sold',cash(data.total_cost_cents)]]))}
+      ${section('Current stock', reportStats([['Units in stock',num(data.inventory_units)], ['Value at selling prices',cash(data.inventory_cents)], ['Products low on stock',num(data.low_stock.length)]]))}
+      ${reportNotes(data, Boolean(data.sales_count))}
+    </div>`;
+  } else if (type === 'products') {
+    const rows = [...data.product_summary].sort((a,b) => b.units - a.units);
+    const columns = [products, units, sales, ['Discounts',r => cash(r.discount_cents)], ['Cost of items sold',r => cash(r.cost_total_cents)], ['Gross profit',r => reportProfit(r.gross_profit_cents)]];
+    const totals = ['Total',num(data.units_sold),cash(data.total_cents),cash(data.discount_cents),cash(data.total_cost_cents),reportProfit(data.gross_profit_cents)];
+    content = `<div class="rpt-body">${section('Products ranked by units sold',reportTable('Sales by product',rows,columns,{wide:true,totals}))}${reportNotes(data, rows.length > 0)}</div>`;
+  } else if (type === 'top-sellers') {
+    const ranked = ['Product', (row, i) => `<span class="rpt-rank">${i + 1}.</span> ${reportProduct(row)}`];
+    content = !data.top_units.length && !data.top_revenue.length ? '<div class="rpt-body"><p class="rpt-empty">No sales in this period.</p></div>' : `<div class="rpt-body rpt-top-grid">${section('Top 5 by units sold', reportTable('Top sellers by units sold',data.top_units,[ranked,units,sales]))}${section('Top 5 by net sales', reportTable('Top sellers by net sales',data.top_revenue,[ranked,sales,units]))}</div>`;
+  } else {
+    const columns = [products,['In stock', r => num(r.quantity)],['Low-stock level', r => num(r.reorder_level)]];
+    content = `<div class="rpt-body">${section(`${num(data.low_stock.length)} ${data.low_stock.length === 1 ? 'product' : 'products'} low on stock`, reportTable('Products low on stock',data.low_stock,columns,{empty:'No active products are at or below their low-stock level.'}))}</div>`;
+  }
+  $('#report-output').innerHTML = `<article class="report-document" aria-label="${reportTypes[type]}">${rptHeader(data,type)}${content}
+    <footer class="rpt-footer">${type === 'low-stock' ? 'Active products only.' : 'Confirmed changes only. Sync all devices before sharing.'}</footer></article>`;
+}
+function validReportData(data, period) {
+  if (!data || data.period !== period || typeof data.company_name !== 'string' || typeof data.timezone !== 'string' || !Number.isFinite(Date.parse(data.generated_at)) || !Array.isArray(data.low_stock)) return false;
+  return period === 'stock' || (Number.isFinite(Date.parse(data.start)) && Number.isFinite(Date.parse(data.end)) &&
+    ['product_summary','top_units','top_revenue'].every(key => Array.isArray(data[key])));
+}
+$('#report-type').addEventListener('change', clearReport);
+$('#report-period').addEventListener('change', clearReport);
+$('#report-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!device.online || !canReport() || state.view !== 'reports' || reportBusy || device.syncing) {
+    if (device.syncing && canReport()) reportError('Wait for syncing to finish, then try again.');
+    return;
+  }
+  const type = selectedReport(), period = selectedReportPeriod();
+  if (!Object.hasOwn(reportTypes,type) || !(period === 'stock' || Object.hasOwn(reportPeriods,period))) return;
   clearReport();
-  const generation = reportGeneration, ctx = context(), period = $('#report-period').value;
-  if (!Object.hasOwn(reportPeriods,period)) return;
-  reportBusy = true; renderReportControls();
-  const valid = () => generation === reportGeneration && current(ctx) && state.view === 'reports' && location.hash.slice(1) === 'reports' && device.online && canReport() && $('#report-period').value === period;
+  const generation = reportGeneration, ctx = context();
+  reportBusy = 'create'; renderReportControls();
+  $('#report-output').innerHTML = '<div class="rpt-placeholder"><strong>Creating report…</strong></div>';
+  $('#report-status').textContent = 'Creating report';
+  const valid = () => generation === reportGeneration && current(ctx) && state.view === 'reports' && location.hash === '#reports' && device.online && canReport() && selectedReport() === type && selectedReportPeriod() === period;
   try {
     const before = await verified(ctx);
     if (!valid()) return;
@@ -1559,23 +1539,34 @@ $('#generate-report').addEventListener('click', async () => {
     const data = await responseData(response);
     if (!valid()) return;
     if (response.status === 401) { await lockWorkspace(ctx, 'Your session ended. Sign in online to continue.'); return; }
-    if (!response.ok || !data || typeof data !== 'object' || Array.isArray(data)) throw httpError(response,data);
+    if (!response.ok) throw httpError(response,data);
+    if (!validReportData(data, period)) throw new Error('The report did not load correctly. Try again.');
     const after = await verified(ctx);
     if (!valid() || before.csrf_token !== after.csrf_token || before.user.role !== after.user.role) return;
-    reportData = data; displayReport(data);
+    displayReport(data,type); reportData = data;
+    $('#report-status').textContent = `${reportTypes[type]} is ready.`;
   } catch (error) {
-    if (valid()) { $('#report-error').textContent = error.message; $('#report-error').hidden = false; if (error.transport) connectionError(error); }
-  } finally { if (generation === reportGeneration) { reportBusy = false; renderReportControls(); } }
+    if (valid()) {
+      if (error.transport) connectionError(error);
+      $('#report-output').innerHTML = reportPlaceholder;
+      $('#report-status').textContent = '';
+      reportError(error.message);
+    }
+  } finally { if (generation === reportGeneration) { reportBusy = ''; renderReportControls(); } }
 });
 $('#print-report').addEventListener('click', async () => {
   if (!device.online || !canReport() || !reportData || state.view !== 'reports' || reportBusy) return;
   const generation = reportGeneration, ctx = context(), token = state.session.csrf_token;
-  reportBusy = true; renderReportControls();
+  reportError(); reportBusy = 'print'; renderReportControls();
   try {
     const session = await verified(ctx);
-    if (generation === reportGeneration && current(ctx) && device.online && canReport() && state.view === 'reports' && location.hash.slice(1) === 'reports' && reportData && token === session.csrf_token) window.print();
-  } catch (error) { if (current(ctx)) connectionError(error); }
-  finally { if (generation === reportGeneration) { reportBusy = false; renderReportControls(); } }
+    if (generation === reportGeneration && current(ctx) && device.online && canReport() && state.view === 'reports' && location.hash === '#reports' && reportData && token === session.csrf_token) window.print();
+  } catch (error) {
+    if (generation === reportGeneration && current(ctx)) {
+      if (error.transport) connectionError(error);
+      reportError(error.message);
+    }
+  } finally { if (generation === reportGeneration) { reportBusy = ''; renderReportControls(); } }
 });
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => { device.shell = Boolean(navigator.serviceWorker.controller); renderSync(); });

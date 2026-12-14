@@ -52,6 +52,9 @@ import ssl
 import sys
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+import env_config  # Load the shared .env before reading report or database settings.
+from database import PostgresConnection
+
 
 DEFAULT_DB = Path(__file__).resolve().with_name('inventory.db')
 TOP_LIMIT = 5
@@ -279,6 +282,49 @@ def report_detail(report):
     }
 
 
+def report_columns(db, table):
+    # Only fixed, internal table names are passed by callers.
+    if isinstance(db, PostgresConnection):
+        return {row[0] for row in db.execute(
+            'SELECT column_name FROM information_schema.columns '
+            'WHERE table_schema=current_schema() AND table_name=?', (table,))}
+    return {row[1] for row in db.execute(f'PRAGMA table_info({table})')}
+
+
+def begin_report(db):
+    db.execute('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY'
+               if isinstance(db, PostgresConnection) else 'BEGIN')
+
+
+def read_stock(db, report, columns):
+    archive_filter = 'AND archived=0' if 'archived' in columns else ''
+    price = 'CASE WHEN price_known=1 THEN price_cents ELSE NULL END' if 'price_known' in columns else 'price_cents'
+    for prod, sku, units, unit_price, level in db.execute(f"""
+        SELECT name, sku, quantity, {price}, reorder_level
+        FROM products WHERE company_id=? {archive_filter} ORDER BY quantity, sku, id
+    """, (report.company_id,)):
+        report.inventory_units += units
+        if units and unit_price is None:
+            report.inventory_value_unknown = True
+        elif unit_price is not None:
+            report.inventory_cents += unit_price * units
+        if units <= level:
+            report.low_stock.append((prod, sku, units, level))
+
+
+def inventory_snapshot(db, company_id, zone):
+    """Current active inventory, without querying sales history."""
+    begin_report(db)
+    with db:
+        company = db.execute('SELECT id, name FROM companies WHERE id=?', (company_id,)).fetchone()
+        if company is None:
+            return None, None
+        generated_at = datetime.now(zone)
+        report = CompanyReport(*company)
+        read_stock(db, report, report_columns(db, 'products'))
+        return generated_at, report
+
+
 def read_reports(db, week, company_id=None, generated_at=None):
     start, end = week.utc_bounds()
     # Normalize the UTC timestamps to six fractional digits for precise lexical
@@ -289,20 +335,21 @@ def read_reports(db, week, company_id=None, generated_at=None):
     stamp = "substr(s.created_at,1,19) || '.' || substr(CASE WHEN substr(s.created_at,20,1)='.' THEN rtrim(substr(s.created_at,21),'Z') ELSE '' END || '000000',1,6)"
     reports = []
     company_id_filter = company_id is not None
-    db.execute('BEGIN')
+    begin_report(db)
     with db:
-        # Every company, recipient and metric is read from one SQLite snapshot.
+        # Read all report figures from one database snapshot.
         companies = db.execute('SELECT id, name FROM companies WHERE id=? ORDER BY id', (company_id,)).fetchall() if company_id is not None else db.execute('SELECT id, name FROM companies ORDER BY id').fetchall()
         generated_at = generated_at if generated_at is not None else datetime.now(week.zone)
         # Old read-only databases may not yet have the cost migration. Do not
         # modify them, and never treat absent cost records as zero.
         costs_available = bool(db.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='sale_item_costs'"
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", ('sale_item_costs',)
         ).fetchone())
         cost_join = ("LEFT JOIN sale_item_costs AS c ON c.sale_item_id=i.id AND c.company_id=i.company_id"
                      if costs_available else "")
         cost_column = 'c.cost_total_cents' if costs_available else 'NULL'
-        item_columns = {row[1] for row in db.execute('PRAGMA table_info(sale_items)')}
+        item_columns = report_columns(db, 'sale_items')
+        stock_columns = report_columns(db, 'products')
         discount_column = 'i.discount_cents' if 'discount_cents' in item_columns else 'NULL'
         for company_id, name in companies:
             recipients = [] if company_id_filter else db.execute('''
@@ -357,19 +404,7 @@ def read_reports(db, week, company_id=None, generated_at=None):
             report.product_summary = sorted(ranks.values(), key=lambda p: (p.sku, p.name))
             report.top_units = sorted(ranks.values(), key=lambda p: (-p.units, p.sku, p.name))[:TOP_LIMIT]
             report.top_revenue = sorted(ranks.values(), key=lambda p: (-p.revenue_cents, p.sku, p.name))[:TOP_LIMIT]
-            for prod, sku, units, price, reorder_level in db.execute('''
-                SELECT name, sku, quantity,
-                       CASE WHEN price_known=1 THEN price_cents ELSE NULL END AS price_cents,
-                       reorder_level
-                FROM products WHERE company_id=? ORDER BY quantity, sku, id
-            ''', (company_id,)):
-                report.inventory_units += units
-                if units and price is None:
-                    report.inventory_value_unknown = True
-                elif price is not None:
-                    report.inventory_cents += price * units
-                if units <= reorder_level:
-                    report.low_stock.append((prod, sku, units, reorder_level))
+            read_stock(db, report, stock_columns)
             reports.append(report)
     return generated_at, reports
 

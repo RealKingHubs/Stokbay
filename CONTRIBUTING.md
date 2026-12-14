@@ -12,7 +12,7 @@ This guide is for changes to the Stocbay codebase. It assumes a working copy of 
 
 - Keep changes focused and follow the existing module boundaries.
 - For behavior changes, update or add a regression test under `tests/`.
-- For new configuration, update `.env.example` or `ops/report.env.example` with safe placeholders and update the README configuration table.
+- For new configuration, update `.env.example` with a commented setting and update the README configuration table.
 - For schema changes, update both `app.py`'s SQLite schema/migration path and the corresponding PostgreSQL migration in `supabase/migrations/`. Keep existing installations upgradeable.
 - For UI changes, consider the desktop and narrow-screen layouts, dark/light/system themes, roles, loading/error/empty states, and offline/online transitions.
 - Update `USER_GUIDE.md`, `RUNBOOK.md`, or `docs/` when the workflow or operational behavior changes.

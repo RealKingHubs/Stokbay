@@ -7,4 +7,4 @@
 # monitor exit 75 and retry. Completed deliveries are skipped by period/start/user.
 # At-least-once delivery: an SMTP acknowledgement lost before recording may duplicate.
 # For delayed recovery specify --week-start or --month-start explicitly.
-# The wrapper reads protected configuration. Never log --dry-run previews.
+# The wrapper reads the private project .env. Never log --dry-run previews.

@@ -59,3 +59,7 @@ Use a disposable local database and check the affected workflow in a browser:
 5. Confirm the developer console and server output contain no unexpected errors.
 
 Manual verification complements automated tests; it is not a substitute for review or production security testing.
+
+### Report and offline browser check
+
+With a disposable local server running on port 18765, run `node tests/browser-reports.cjs` with Chromium and `puppeteer-core` installed. Environment variables: `BASE_URL`, `CHROME` (browser executable), `PUPPETEER_MODULE` (module name or absolute path), and optionally `REPORT_PDF` (path for a sample PDF). Do not point this script at a live site or real database. It creates a test business and records a restock and sale.

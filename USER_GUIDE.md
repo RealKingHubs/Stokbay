@@ -54,7 +54,7 @@ Choose **Sales → New sale or resume draft**, select a product and quantity, an
 
 ### Import sales from a spreadsheet
 
-Owners and managers can choose **Sales → Import spreadsheet** while online. Use the sample template or a Google Sheets Sales export. Each row needs a SKU and quantity. Optional columns include `sale_id` (rows with the same ID are one sale), `date` (ISO date/time), `unit_price` or `unit_price_cents`, `note`, and `cost_total_cents`. If price is blank, the product's current selling price is used. Blank cost stays **Unknown**, so reports do not invent historical profit. If date is blank, the import time is used.
+Owners and managers can choose **Sales → Import spreadsheet** while online. Use the sample template or another compatible sales spreadsheet. Each row needs a SKU and quantity. Optional columns include `sale_id` (rows with the same ID are one sale), `date` (ISO date/time), `unit_price` or `unit_price_cents`, `note`, and `cost_total_cents`. If price is blank, the product's current selling price is used. Blank cost stays **Unknown**, so reports do not invent historical profit. If date is blank, the import time is used. Choose **Sales → Export CSV** to download confirmed sale records, one row per sold item; owners and managers also receive cost and gross-profit columns.
 
 The **Also subtract imported quantities from current stock** box is off by default. Leave it off when your current stock already reflects these past sales. Turn it on only when the uploaded quantities still need to come out of stock; the app checks available stock and records movements. Imports require an empty saved-change queue on this device. The whole spreadsheet is validated and committed together. Importing the exact same file again in the same business will not duplicate its records. Imported transactions are server-confirmed; they are not placed in the offline queue.
 
@@ -69,11 +69,9 @@ Devices cannot see each other's offline changes until they sync. Your stock numb
 
 ## Reports
 
-Owners and managers can open **Reports**, choose a sales period, select **Create report**, then **Print report**. The report shows confirmed sales by product, quantities, sales, purchase cost and gross profit or loss. It also shows totals and a current stock snapshot.
+Owners and managers can open **Reports**, choose a view, then select **Create report**. Choose a period for sales views. **Low stock** always shows stock now. Use **Print / Save PDF** to share a report. Sync all devices first: unsynced changes do not appear. **Unknown** means the information wasn’t recorded, not that the amount is zero.
 
-The server cannot include changes still saved on an offline device. Sync all devices first if you need the most complete report. Optional weekly and monthly report emails go to active owners and managers **only after** an administrator sets up email delivery and the schedule. They cover the last completed week or month and include current stock when the report is created. The reports show gross profit, not profit after all expenses.
-
-If a cost or profit says **Unknown**, the purchase cost was not recorded. It is not the same as zero.
+An administrator can also schedule weekly and monthly emails for owners and managers. Those reports cover completed periods.
 
 ## Set a cost for existing stock
 

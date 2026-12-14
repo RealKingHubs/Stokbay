@@ -5,12 +5,11 @@ Stocbay is a multi-business inventory and point-of-sale application. It uses a b
 ## Features
 
 - Separate business workspaces with owner, manager, staff, and viewer roles.
-- Product catalog, stock adjustments, CSV/XLSX product and sales imports, and inventory CSV export.
+- Product catalog, stock adjustments, CSV/XLSX product and sales imports, and inventory and sales CSV exports.
 - Sales entry with stock validation, per-line discounts, required notes for discounted sales, and sale history.
 - Moving weighted-average stock costing; cost and profit details are restricted to owners and managers.
 - Offline sales and eligible restocks queued in the browser and synchronized when connected.
 - Printable reports and optional scheduled weekly/monthly email reports.
-- Optional one-way Google Sheets snapshots.
 - Render deployment configuration, Supabase PostgreSQL schema, and a guarded SQLite migration tool.
 
 ## Prerequisites
@@ -19,16 +18,17 @@ Stocbay is a multi-business inventory and point-of-sale application. It uses a b
 - A current browser with JavaScript and IndexedDB enabled. Offline features require the app to be served over HTTPS, except on localhost.
 - Node.js 22 only if you want to run the frontend checks used by CI.
 - Optional hosted database: a Supabase PostgreSQL connection string and the Python packages in `requirements.txt`.
-- Optional Sheets export: Google Sheets API access, service-account credentials, and `requirements-sheets.txt`.
 
-The local app uses Python's standard library and SQLite; no package installation is needed to launch it locally.
+The local app uses Python's standard library and SQLite. For reports on Windows, install time zone data as shown below.
+
+**Already have Stocbay?** Follow [the upgrade steps](UPGRADE.md) to keep your current database and offline changes.
 
 ## Quick Start
 
 ### Windows
 
 1. Install Python from [python.org](https://www.python.org/downloads/windows/) and enable **Add python.exe to PATH**.
-2. Open PowerShell in the project folder and run `py app.py`.
+2. Open PowerShell in the project folder. Run `py -m pip install tzdata` once, then run `py app.py`.
 3. Open <http://127.0.0.1:8000> and create a workspace and owner account.
 4. Keep the terminal window open while using Stocbay. Press **Ctrl+C** in it to stop the server.
 
@@ -67,14 +67,10 @@ The app loads a local `.env` file at startup without overriding variables alread
 | `REPORT_SMTP_HOST` | Unset | SMTP hostname for scheduled report email. |
 | `REPORT_SMTP_PORT` | Unset | SMTP port, commonly `587` for STARTTLS or `465` for SSL. |
 | `REPORT_SMTP_TLS` | `starttls` | SMTP security mode: `starttls` or `ssl`. |
-| `REPORT_SMTP_USERNAME` / `REPORT_SMTP_PASSWORD` | Unset | SMTP credentials. Keep them in the protected report environment file. |
+| `REPORT_SMTP_USERNAME` / `REPORT_SMTP_PASSWORD` | Unset | SMTP credentials. Keep them in the private `.env` file. |
 | `REPORT_FROM_EMAIL` | Unset | Verified sender address for scheduled reports. |
-| `STOCBAY_REPORT_ENV` | `/etc/stocbay/report.env` | Optional path to the protected settings file loaded by `ops/weekly-report.sh`. The previous `STOCKROOM_REPORT_ENV` name remains supported. |
-| `STOCBAY_PYTHON` | `python3` | Optional Python executable override for the report wrapper. The previous `STOCKROOM_PYTHON` name remains supported. |
-| `SHEETS_MAPPING_FILE` | Unset | Path to the operator-managed JSON mapping of company IDs to dedicated spreadsheet IDs. |
-| `GOOGLE_APPLICATION_CREDENTIALS` | Unset | Path to Google credentials used by optional Sheets export. Keep the file outside the repository. |
 
-The report CLI reads environment variables directly; it does not load the app's `.env`. Use `ops/report.env.example` as the template for its protected configuration.
+Copy `.env.example` to `.env` and edit the commented settings there. The web app, migration utility, and scheduled report command load the same file; hosting platforms such as Render inject their settings into the process, which take precedence over `.env`. Keep `.env` private and out of Git.
 
 ## Developer Documentation
 
@@ -90,7 +86,7 @@ Browser storage and synchronization retain their original internal keys so exist
 
 ## Deployment notes
 
-For hosted use, configure `DATABASE_URL` with PostgreSQL; the Render service is configured to refuse local SQLite storage. Free hosting tiers can sleep, have ephemeral app storage, or pause inactive databases. A scheduled database cleanup job is maintenance and does not keep the web service awake. Review [RUNBOOK.md](RUNBOOK.md) for migration, backups, SMTP, Sheets, and deployment limitations. This repository has not had an independent production security audit.
+For hosted use, configure `DATABASE_URL` with PostgreSQL; the Render service is configured to refuse local SQLite storage. Free hosting tiers can sleep, have ephemeral app storage, or pause inactive databases. A scheduled database cleanup job is maintenance and does not keep the web service awake. Review [RUNBOOK.md](RUNBOOK.md) for migration, backups, SMTP, and deployment limitations. This repository has not had an independent production security audit.
 
 ## Contributing
 
@@ -105,7 +101,6 @@ app.py                         HTTP API, authentication, authorization, transact
 database.py                    SQLite/PostgreSQL connection adapter
 reports.py                     Report generation and scheduled email CLI
 spreadsheet_import.py          CSV/XLSX parsing and validation
-sheets.py                      Optional Google Sheets snapshot exporter
 wsgi.py                        WSGI adapter used by Gunicorn
 templates/                     HTML page shell
 static/                        Browser app, styles, service worker, offline storage

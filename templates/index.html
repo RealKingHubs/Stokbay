@@ -14,7 +14,7 @@
 <main id="landing" class="landing-shell" hidden>
 
   <!-- NAV -->
-  <header class="landing-nav">
+  <header class="landing-nav" id="landing-nav">
     <a href="/" class="brand" aria-label="Stocbay home">
       <span class="brand-mark" aria-hidden="true">&#9638;</span>
       <span>Stocbay<span class="brand-dot">.</span></span>
@@ -28,40 +28,93 @@
 
   <!-- HERO -->
   <section class="landing-hero" aria-labelledby="landing-title">
+    <div class="landing-hero-bg" aria-hidden="true">
+      <div class="lhbg-orb lhbg-orb-1"></div>
+      <div class="lhbg-orb lhbg-orb-2"></div>
+      <div class="lhbg-orb lhbg-orb-3"></div>
+      <div class="lhbg-grid"></div>
+    </div>
     <div class="landing-hero-inner">
-      <div class="landing-copy">
-        <p class="landing-kicker"><span aria-hidden="true"></span>Inventory &amp; sales, in one place</p>
+      <div class="landing-copy lh-animate">
+        <p class="landing-kicker"><span class="lk-dot" aria-hidden="true"></span>Inventory &amp; sales, in one place</p>
         <h1 id="landing-title">Know what you have.<br><em>See what moves.</em></h1>
-        <p class="landing-sub">Products, sales and stock changes in a single workspace. Keep working when the connection drops — everything syncs when it returns.</p>
+        <p class="landing-sub">Products, sales and stock changes in a single workspace. Keep working when the connection drops &#8212; everything syncs when it returns.</p>
         <div class="landing-actions">
-          <button type="button" class="landing-cta-primary" data-entry-auth="register">Start free trial</button>
+          <button type="button" class="landing-cta-primary" data-entry-auth="register">
+            Start free trial
+            <svg aria-hidden="true" viewBox="0 0 16 16" fill="none"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
           <button type="button" class="landing-cta-ghost" data-entry-auth="login">Sign in</button>
         </div>
-        <p class="landing-footnote">3-month Standard trial &nbsp;&middot;&nbsp; No card needed</p>
+        <p class="landing-footnote">
+          <span class="lf-check" aria-hidden="true">&#10003;</span> 3-month Standard trial &nbsp;&middot;&nbsp; No card needed
+        </p>
       </div>
 
-      <div class="landing-preview" aria-hidden="true">
+      <div class="landing-preview lh-animate lh-animate-delay" aria-hidden="true">
         <div class="lp-card">
           <div class="lp-card-head">
             <span class="lp-brand-chip"><i>&#9638;</i> Stocbay</span>
-            <span class="lp-chip">Stock overview</span>
+            <span class="lp-live-dot"><span></span>Live</span>
           </div>
           <div class="lp-stats">
             <div class="lp-stat"><span>Products</span><strong>24</strong></div>
             <div class="lp-stat"><span>Low stock</span><strong class="lp-warn">3</strong></div>
-            <div class="lp-stat"><span>Sales today</span><strong>₦48,500</strong></div>
+            <div class="lp-stat"><span>Sales today</span><strong>&#8358;48,500</strong></div>
           </div>
           <div class="lp-table" role="table" aria-label="Sample product list">
-            <div class="lp-thead" role="row"><span role="columnheader">Product</span><span role="columnheader">In stock</span></div>
-            <div class="lp-row" role="row"><span class="lp-icon lp-icon-a" role="cell">A</span><span role="cell"><strong>Audio adapter</strong><small>Electronics</small></span><b role="cell">12</b></div>
-            <div class="lp-row" role="row"><span class="lp-icon lp-icon-b" role="cell">B</span><span role="cell"><strong>Wireless earbuds</strong><small>Audio</small></span><b role="cell">6</b></div>
-            <div class="lp-row lp-row-warn" role="row"><span class="lp-icon lp-icon-c" role="cell">C</span><span role="cell"><strong>Phone stand</strong><small>Accessories</small></span><b role="cell">3</b></div>
+            <div class="lp-thead" role="row">
+              <span role="columnheader">Product</span>
+              <span role="columnheader">In stock</span>
+            </div>
+            <div class="lp-row" role="row">
+              <span class="lp-icon lp-icon-a" role="cell">A</span>
+              <span role="cell"><strong>Audio adapter</strong><small>Electronics</small></span>
+              <b role="cell">12</b>
+            </div>
+            <div class="lp-row" role="row">
+              <span class="lp-icon lp-icon-b" role="cell">B</span>
+              <span role="cell"><strong>Wireless earbuds</strong><small>Audio</small></span>
+              <b role="cell">6</b>
+            </div>
+            <div class="lp-row lp-row-warn" role="row">
+              <span class="lp-icon lp-icon-c" role="cell">C</span>
+              <span role="cell"><strong>Phone stand</strong><small>Accessories</small></span>
+              <b role="cell">3</b>
+            </div>
           </div>
-          <p class="lp-card-foot">Stock updates as sales are recorded</p>
+          <div class="lp-ticker" aria-hidden="true">
+            <span class="lp-ticker-dot"></span>
+            <span class="lp-ticker-text" id="lp-ticker">Sale recorded &#8212; Wireless earbuds &times; 2</span>
+          </div>
         </div>
+        <div class="lp-badge lp-badge-1" aria-hidden="true"><span>&#10003;</span> Stock updated</div>
+        <div class="lp-badge lp-badge-2" aria-hidden="true"><span>&#8635;</span> Synced</div>
       </div>
     </div>
   </section>
+
+  <!-- TICKER STRIP -->
+  <div class="landing-ticker-strip" aria-hidden="true">
+    <div class="landing-ticker-track">
+      <span>Products &amp; stock</span><span>&#10022;</span>
+      <span>Sales history</span><span>&#10022;</span>
+      <span>Offline sync</span><span>&#10022;</span>
+      <span>Team access</span><span>&#10022;</span>
+      <span>Reports</span><span>&#10022;</span>
+      <span>CSV export</span><span>&#10022;</span>
+      <span>Multi-business</span><span>&#10022;</span>
+      <span>Cost tracking</span><span>&#10022;</span>
+      <span>Products &amp; stock</span><span>&#10022;</span>
+      <span>Sales history</span><span>&#10022;</span>
+      <span>Offline sync</span><span>&#10022;</span>
+      <span>Team access</span><span>&#10022;</span>
+      <span>Reports</span><span>&#10022;</span>
+      <span>CSV export</span><span>&#10022;</span>
+      <span>Multi-business</span><span>&#10022;</span>
+      <span>Cost tracking</span><span>&#10022;</span>
+    </div>
+  </div>
 
   <!-- HOW IT WORKS -->
   <section id="landing-workflow" class="landing-workflow" aria-labelledby="landing-workflow-title">
@@ -69,7 +122,7 @@
     <h2 id="landing-workflow-title">Everything in one clear place</h2>
     <p class="landing-section-sub">Three steps from product setup to full visibility.</p>
     <div class="landing-steps">
-      <article class="landing-step">
+      <article class="landing-step ls-reveal">
         <div class="landing-step-num">01</div>
         <i class="landing-step-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24"><path d="M5 5.5h14v13H5zM8 9h8M8 12h8M8 15h5"/></svg>
@@ -77,7 +130,7 @@
         <h3>Build your catalog</h3>
         <p>Add products one by one or import from a spreadsheet. Set prices, categories and opening stock.</p>
       </article>
-      <article class="landing-step">
+      <article class="landing-step ls-reveal">
         <div class="landing-step-num">02</div>
         <i class="landing-step-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24"><path d="M6 4.5h12v15H6zM9 8h6M9 11.5h6M9 15h3M15.5 15.5l1.4 1.4 2.7-3"/></svg>
@@ -85,7 +138,7 @@
         <h3>Record every sale</h3>
         <p>Log quantity, discounts and the final price paid. Sales deduct stock automatically.</p>
       </article>
-      <article class="landing-step">
+      <article class="landing-step ls-reveal">
         <div class="landing-step-num">03</div>
         <i class="landing-step-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24"><path d="M4.5 7 12 3.5 19.5 7 12 10.5 4.5 7Zm0 0v9.5l7.5 4 7.5-4V7M12 10.5V20.5M8 5.2l7.5 3.6"/></svg>
@@ -100,7 +153,7 @@
   <section id="landing-pricing" class="landing-pricing" aria-labelledby="landing-pricing-title">
     <div class="landing-section-label">Pricing</div>
     <h2 id="landing-pricing-title">Plans for every business</h2>
-    <p class="landing-section-sub">Start free for three months. Pick a plan when you're ready.</p>
+    <p class="landing-section-sub">Start free for three months. Pick a plan when you are ready.</p>
 
     <div class="landing-price-switch" id="public-billing-switch" role="group" aria-label="Pricing period" hidden>
       <button type="button" class="active" data-public-period="monthly" aria-pressed="true">Monthly</button>
@@ -108,11 +161,11 @@
     </div>
 
     <div class="landing-plan-grid">
-      <article class="landing-plan-card">
+      <article class="landing-plan-card ls-reveal">
         <div class="lpc-tier">Basic</div>
         <h3>One business</h3>
-        <p>A single company workspace — products, sales and reports.</p>
-        <div class="lpc-price"><strong data-public-price="basic">—</strong><span data-public-unit hidden>/ month</span></div>
+        <p>A single company workspace &#8212; products, sales and reports.</p>
+        <div class="lpc-price"><strong data-public-price="basic">&#8212;</strong><span data-public-unit hidden>/ month</span></div>
         <ul>
           <li>Products and stock tracking</li>
           <li>Sales and reports</li>
@@ -121,11 +174,12 @@
         <button type="button" class="lpc-btn" data-entry-auth="register">Create a workspace</button>
       </article>
 
-      <article class="landing-plan-card lpc-featured">
+      <article class="landing-plan-card lpc-featured ls-reveal">
+        <div class="lpc-featured-ribbon" aria-hidden="true">Most popular</div>
         <div class="lpc-tier">Standard <span class="lpc-trial-tag">3-month trial</span></div>
         <h3>Growing business</h3>
-        <p>Two to five workspaces under one account — perfect for multi-location owners.</p>
-        <div class="lpc-price"><strong data-public-price="standard">—</strong><span data-public-unit hidden>/ month</span></div>
+        <p>Two to five workspaces under one account &#8212; perfect for multi-location owners.</p>
+        <div class="lpc-price"><strong data-public-price="standard">&#8212;</strong><span data-public-unit hidden>/ month</span></div>
         <ul>
           <li>Up to five business workspaces</li>
           <li>Switch between businesses instantly</li>
@@ -135,11 +189,11 @@
         <p class="lpc-note">No card needed to get started.</p>
       </article>
 
-      <article class="landing-plan-card">
+      <article class="landing-plan-card ls-reveal">
         <div class="lpc-tier">Premium</div>
         <h3>Multiple businesses</h3>
         <p>Unlimited workspaces for owners managing a larger portfolio.</p>
-        <div class="lpc-price"><strong data-public-price="premium">—</strong><span data-public-unit hidden>/ month</span></div>
+        <div class="lpc-price"><strong data-public-price="premium">&#8212;</strong><span data-public-unit hidden>/ month</span></div>
         <ul>
           <li>Unlimited business workspaces</li>
           <li>Switch between businesses instantly</li>
@@ -153,7 +207,7 @@
   </section>
 
   <!-- OFFLINE CALLOUT -->
-  <aside class="landing-offline">
+  <aside class="landing-offline ls-reveal">
     <span class="landing-offline-icon" aria-hidden="true">&#8635;</span>
     <div>
       <strong>Works through a weak connection.</strong>
@@ -188,79 +242,180 @@
     </div>
   </footer>
 
+  <!-- LANDING PAGE ANIMATIONS -->
+  <script>
+  (function(){
+    var revealObs = new IntersectionObserver(function(entries){
+      entries.forEach(function(e){
+        if(e.isIntersecting){ e.target.classList.add('ls-visible'); revealObs.unobserve(e.target); }
+      });
+    },{threshold:0.12});
+    document.querySelectorAll('.ls-reveal').forEach(function(el){ revealObs.observe(el); });
+
+    var nav = document.getElementById('landing-nav');
+    if(nav){
+      window.addEventListener('scroll',function(){
+        nav.classList.toggle('landing-nav-stuck', window.scrollY > 20);
+      },{passive:true});
+    }
+
+    var tickerEl = document.getElementById('lp-ticker');
+    if(tickerEl){
+      var msgs = [
+        'Sale recorded \u2014 Wireless earbuds \u00d7 2',
+        'Stock adjusted \u2014 Phone stand +10',
+        'Sale recorded \u2014 Audio adapter \u00d7 1',
+        'Low stock alert \u2014 Phone stand (3 left)',
+        'Sale recorded \u2014 Wireless earbuds \u00d7 1',
+      ];
+      var ti = 0;
+      setInterval(function(){
+        ti = (ti+1) % msgs.length;
+        tickerEl.style.opacity='0';
+        tickerEl.style.transform='translateY(6px)';
+        setTimeout(function(){
+          tickerEl.textContent = msgs[ti];
+          tickerEl.style.opacity='1';
+          tickerEl.style.transform='translateY(0)';
+        },320);
+      },2800);
+    }
+  })();
+  </script>
+
 </main>
 <section id="auth" class="auth-shell" hidden>
-  <div class="auth-story"><div class="brand brand-light"><span class="brand-mark">▦</span><span>Stocbay<span class="brand-dot">.</span></span></div><div class="story-content"><span class="eyebrow light">INVENTORY, MADE CLEAR</span><h1>One calm place for your stock.</h1><p>Keep products, sales and stock changes organised in a workspace for your company.</p><div class="story-line"><span>01</span><span>Your company gets its own private workspace.</span></div></div><div class="story-footer">STOCBAY <span>✳</span></div></div>
-  <div class="auth-main"><div class="auth-box"><div class="mobile-brand brand"><span class="brand-mark">▦</span>Stocbay<span class="brand-dot">.</span></div><div class="eyebrow">STOCBAY</div><h2 id="auth-title">Sign in</h2><p id="auth-subtitle" class="muted">Sign in to your company account.</p>
-    <div class="auth-tabs" aria-label="Account options"><button type="button" class="auth-tab active" data-auth="login" aria-pressed="true">Sign in</button><button type="button" class="auth-tab" data-auth="register" aria-pressed="false">Create a workspace</button></div>
-    <form id="auth-form"><div id="register-fields" hidden><label>Company name<input name="company" autocomplete="organization" maxlength="200"></label><label>Your name<input name="name" autocomplete="name" maxlength="200"></label></div><label>Email address<input name="email" type="email" autocomplete="email" maxlength="254" required placeholder="you@company.com"></label><label>Password<input name="password" type="password" autocomplete="current-password" maxlength="256" required placeholder="Enter your password"></label><p id="password-hint" class="field-hint" hidden>Use at least 6 characters.</p><p class="form-error" role="alert" hidden></p><button class="button primary wide" type="submit">Sign in <span>↗</span></button></form>
-    <p id="auth-status" class="field-hint" role="status" hidden></p><p class="auth-note">Use a private browser profile, especially when working offline.</p>
-  </div></div>
+  <div class="auth-story">
+    <!-- animated background -->
+    <div class="auth-story-bg" aria-hidden="true">
+      <div class="asb-orb asb-orb-1"></div>
+      <div class="asb-orb asb-orb-2"></div>
+      <div class="asb-orb asb-orb-3"></div>
+    </div>
+
+    <a href="/" class="brand brand-light" aria-label="Stocbay home">
+      <span class="brand-mark">&#9638;</span>
+      <span>Stocbay<span class="brand-dot">.</span></span>
+    </a>
+
+    <div class="story-content">
+      <h1>Your stock,<br>always clear.</h1>
+      <p>Everything your business needs — products, sales, stock and team — in one workspace.</p>
+
+      <div class="auth-features" aria-hidden="true">
+        <div class="auth-feature">
+          <span class="auth-feature-icon">&#9646;</span>
+          <span>Products &amp; stock tracking</span>
+        </div>
+        <div class="auth-feature">
+          <span class="auth-feature-icon">&#8599;</span>
+          <span>Sales with automatic deductions</span>
+        </div>
+        <div class="auth-feature">
+          <span class="auth-feature-icon">&#8635;</span>
+          <span>Works offline, syncs when connected</span>
+        </div>
+        <div class="auth-feature">
+          <span class="auth-feature-icon">&#9646;</span>
+          <span>Reports &amp; team access</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="story-footer">
+      <a href="/" class="auth-back-link">&#8592; Back to home</a>
+      <span aria-hidden="true" class="story-mark">&#10022;</span>
+    </div>
+  </div>
+
+  <div class="auth-main">
+    <div class="auth-box auth-box-animate">
+      <a href="/" class="mobile-brand brand" aria-label="Stocbay home">
+        <span class="brand-mark">&#9638;</span>Stocbay<span class="brand-dot">.</span>
+      </a>
+      <h2 id="auth-title">Sign in</h2>
+      <div class="auth-tabs" aria-label="Account options">
+        <button type="button" class="auth-tab active" data-auth="login" aria-pressed="true">Sign in</button>
+        <button type="button" class="auth-tab" data-auth="register" aria-pressed="false">Create workspace</button>
+      </div>
+      <form id="auth-form">
+        <div id="register-fields" hidden>
+          <label>Company name<input name="company" autocomplete="organization" maxlength="200"></label>
+          <label>Your name<input name="name" autocomplete="name" maxlength="200"></label>
+        </div>
+        <label>Email<input name="email" type="email" autocomplete="email" maxlength="254" required placeholder="you@company.com"></label>
+        <label>Password<input name="password" type="password" autocomplete="current-password" maxlength="256" required placeholder="Your password"></label>
+        <p id="password-hint" class="field-hint" hidden>At least 6 characters.</p>
+        <p class="form-error" role="alert" hidden></p>
+        <button class="button primary wide" type="submit">Sign in <span>&#8599;</span></button>
+      </form>
+      <p id="auth-status" class="field-hint" role="status" hidden></p>
+      <p class="auth-note">Use a private browser tab when working offline.</p>
+    </div>
+  </div>
 </section>
 <div id="workspace" class="app-shell" hidden>
   <aside class="sidebar"><div><a href="#overview" class="brand"><span class="brand-mark">▦</span><span>Stocbay<span class="brand-dot">.</span></span></a><div class="workspace-label">BUSINESS</div><div class="company-card"><span class="company-icon" id="company-initial">S</span><span class="company-text" id="company-text"><strong id="company-name"></strong><small id="company-kind">Business workspace</small></span><select id="workspace-switcher" aria-label="Switch business" hidden></select></div><div class="nav-label">WORKSPACE</div><nav aria-label="Main navigation" class="navigation"><a href="#overview" data-view="overview" class="nav-link active" aria-current="page"><span class="nav-icon">◫</span>Overview</a><a href="#products" data-view="products" class="nav-link"><span class="nav-icon">▤</span>Products</a><a href="#sales" data-view="sales" class="nav-link"><span class="nav-icon">↗</span>Sales</a><a href="#reports" data-view="reports" class="nav-link" id="reports-nav" hidden><span class="nav-icon">▥</span>Reports</a><a href="#team" data-view="team" class="nav-link" id="team-nav" hidden><span class="nav-icon">♙</span>Team</a><div class="nav-label nav-sub-label" id="business-nav-label" hidden>ACCOUNT</div><a href="#businesses" data-view="businesses" class="nav-link" id="business-nav" hidden><span class="nav-icon">B</span>Businesses</a><a href="#billing" data-view="billing" class="nav-link" id="billing-nav" hidden><span class="nav-icon">$</span>Billing</a></nav></div><div class="sidebar-bottom"><div class="profile-menu-container"><button id="profile-menu-trigger" class="profile-menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="profile-menu"><span id="user-initial" class="avatar">U</span><span class="profile-text"><strong id="user-name"></strong><small id="user-role"></small></span><span class="profile-chevron" aria-hidden="true">v</span></button><div id="profile-menu" class="profile-menu" role="menu" hidden><div class="profile-menu-identity"><span class="eyebrow">PROFILE</span><strong id="menu-profile-name"></strong><span id="menu-profile-email"></span><small id="menu-profile-role"></small></div><div class="theme-menu-setting"><label for="theme-mode">Appearance</label><select id="theme-mode" aria-label="Appearance"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div><button id="manage-account-menu" type="button" role="menuitem">Manage account</button><button id="logout" type="button" role="menuitem">Sign out</button></div></div></div></aside>
   <main id="main" class="main-content" tabindex="-1"><header class="topbar"><div class="breadcrumb"><span>Workspace</span><span>/</span><strong id="breadcrumb">Overview</strong></div>    <aside class="sync-panel" aria-label="Connection and saved changes"><div><strong id="sync-status" role="status">Checking connection…</strong><p id="sync-detail" class="muted"></p></div><div class="sync-actions"><button class="text-button" id="sync-now" type="button">Sync now</button><button class="text-button" id="trust-device" type="button" hidden>Enable offline access</button></div></aside></header><div class="page-wrap">
 
-    <section id="view-overview" class="view"><div class="page-heading"><div><div class="eyebrow">WORKSPACE</div><h1>Overview</h1><p class="muted">Your stock, at a glance.</p></div><button class="button secondary" data-go="products">View products <span>↗</span></button></div>
-      <details class="help-drawer"><summary>About your overview</summary><p>Stock and low-stock figures use this device’s latest estimate. They may not include unsynced changes from other devices. Recent activity shows the latest confirmed stock movements.</p></details>
+    <section id="view-overview" class="view"><div class="page-heading"><div><h1>Overview</h1></div><button class="button secondary" data-go="products">View products <span>↗</span></button></div>
+      <details class="help-drawer"><summary>About your overview</summary><p>Stock counts are estimates on this device. Recent activity shows confirmed changes.</p></details>
       <div class="metrics" id="metrics"></div><div class="section-heading"><div><div class="eyebrow">STOCK</div><h2>Needs attention</h2></div><button class="text-button" data-go="products">All products <span>↗</span></button></div><div id="attention" class="panel"></div>
       <div class="section-heading"><div><div class="eyebrow">HISTORY</div><h2>Recent activity</h2></div></div><div id="activity" class="panel"></div>
     </section>
-    <section id="view-products" class="view" hidden><div class="page-heading"><div><div class="eyebrow">INVENTORY</div><h1>Products</h1></div><div class="heading-actions"><button class="button secondary can-manage" id="product-import" type="button">↑ &nbsp; Import spreadsheet</button><button class="button secondary" id="csv-export" type="button">↓ &nbsp; Export CSV</button><button class="button primary can-manage" id="add-product">+ &nbsp; Add product</button></div></div>
-      <details class="help-drawer"><summary>Product and stock guide</summary><p>Search by name, code or category. Stock is an estimate on this device until changes sync. Add a low-stock level to flag products that need replenishing. You can import new products from a CSV or Excel spreadsheet.</p></details>
-      <div class="section-bar products-toolbar"><div><h2>All products <span class="count" id="product-count">0</span></h2></div><div class="product-tools"><label class="product-filter">Price health<select id="product-filter"><option value="all">All products</option><option value="missing-sell">Missing sell price</option><option value="missing-wholesale">Missing wholesale price</option><option value="below-cost">Selling below cost</option></select></label><label class="search"><span aria-hidden="true">&#8981;</span><span class="sr-only">Search products</span><input id="product-search" type="search" placeholder="Search products"></label></div></div><div id="products-list" class="panel"></div><details class="product-danger-zone" id="products-danger-zone" hidden><summary>Danger zone</summary><div><p>Remove every product in this business and its stock movement history. Confirming this action is required before anything is deleted.</p><button class="button danger" id="delete-all-products" type="button" hidden>Delete all products</button></div></details></section>
-    <section id="view-sales" class="view" hidden><div class="page-heading"><div><div class="eyebrow">TRANSACTIONS</div><h1>Sales</h1></div><div class="heading-actions sales-heading-actions"><div class="sales-lookup-tools"><div class="sales-product-picker"><label class="sr-only" for="sale-product-search">Find a product to sell</label><input id="sale-product-search" type="search" role="combobox" aria-autocomplete="list" placeholder="Find a product to sell" autocomplete="off" aria-controls="sales-product-results" aria-expanded="false"><div id="sales-product-results" class="sales-product-results" role="listbox" hidden></div></div><button class="button secondary can-manage" id="sales-import" type="button">↑ &nbsp; Import spreadsheet</button></div><button class="button primary can-sell" id="new-sale">+ &nbsp; New sale</button></div></div>
+    <section id="view-products" class="view" hidden><div class="page-heading"><div><h1>Products</h1></div><div class="heading-actions"><button class="button secondary can-manage" id="product-import" type="button">↑ &nbsp; Import spreadsheet</button><button class="button secondary" id="csv-export" type="button">↓ &nbsp; Export CSV</button><button class="button primary can-manage" id="add-product">+ &nbsp; Add product</button></div></div>
+      <details class="help-drawer"><summary>Product and stock guide</summary><p>Import new products from a CSV or Excel file. Stock counts are estimates until changes sync.</p></details>
+      <div class="section-bar products-toolbar"><div><h2>All products <span class="count" id="product-count">0</span></h2></div><div class="product-tools"><label class="product-filter">Price filter<select id="product-filter"><option value="all">All products</option><option value="missing-sell">Missing sell price</option><option value="missing-wholesale">Missing wholesale price</option><option value="below-cost">Selling below cost</option></select></label><label class="search"><span aria-hidden="true">&#8981;</span><span class="sr-only">Search products</span><input id="product-search" type="search" placeholder="Name, code or category…"></label></div></div><div id="products-list" class="panel"></div><details class="product-danger-zone" id="products-danger-zone" hidden><summary>Danger zone</summary><div><p>Remove products from this business. Products with sales stay in sales history.</p><button class="button danger" id="delete-all-products" type="button" hidden>Delete all products</button></div></details></section>
+    <section id="view-sales" class="view" hidden><div class="page-heading"><div><h1>Sales</h1></div><div class="heading-actions sales-heading-actions"><button class="button secondary" id="sales-csv-export" type="button">↓ &nbsp; Export CSV</button><div class="sales-lookup-tools"><div class="sales-product-picker"><label class="sr-only" for="sale-product-search">Find a product to sell</label><input id="sale-product-search" type="search" role="combobox" aria-autocomplete="list" placeholder="Product name…" autocomplete="off" aria-controls="sales-product-results" aria-expanded="false"><div id="sales-product-results" class="sales-product-results" role="listbox" hidden></div></div><button class="button secondary can-manage" id="sales-import" type="button">↑ &nbsp; Import spreadsheet</button></div><button class="button primary can-sell" id="new-sale">+ &nbsp; New sale</button></div></div>
 
-      <div class="section-bar sales-section-heading" id="queued-sales-heading"><div><h2>Saved on this device</h2><p>Sales are saved here first and sync when connected.</p></div></div><div id="queued-sales" class="panel"></div><div class="section-bar sales-section-heading"><div><h2>Confirmed sales</h2></div></div><div id="sales-list" class="panel"></div></section>
+      <div class="section-bar sales-section-heading" id="queued-sales-heading"><div><h2>Saved on this device</h2><p>These sales aren’t confirmed yet.</p></div></div><div id="queued-sales" class="panel"></div><div class="section-bar sales-section-heading"><div><h2>Confirmed sales</h2></div></div><div id="sales-list" class="panel"></div></section>
     <section id="view-reports" class="view" hidden aria-labelledby="reports-title">
-      <div class="page-heading"><div><div class="eyebrow">BUSINESS</div><h1 id="reports-title">Reports</h1></div></div>
-      <details class="help-drawer"><summary>About reports</summary><p>Reports use sales confirmed by the server. Sync changes from each device before creating a report. Stock figures show the current snapshot. Gross profit excludes rent, salaries, tax and other expenses. Scheduled email reports require administrator setup.</p></details>
+      <div class="page-heading"><div><h1 id="reports-title">Reports</h1><p>Review confirmed sales and current stock.</p></div></div>
       <div class="report-controls panel">
-        <div class="report-control-row">
-          <label for="report-type">Report type
+        <form id="report-form" class="report-control-row" aria-label="Report options">
+          <label for="report-type">Report
             <select id="report-type">
               <option value="summary">Sales summary</option>
-              <option value="products">Products sold</option>
+              <option value="products">Sales by product</option>
               <option value="top-sellers">Top sellers</option>
               <option value="low-stock">Low stock</option>
             </select>
           </label>
-          <label for="report-period">Period
-            <select id="report-period" aria-describedby="report-period-description">
+          <label for="report-period" id="report-period-field">Period
+            <select id="report-period">
               <option value="day">Today</option>
               <option value="3days">Last 3 days</option>
-              <option value="week">This week</option>
+              <option value="week">This week (since Monday)</option>
               <option value="month">This month</option>
               <option value="year">This year</option>
             </select>
           </label>
-          <div class="heading-actions">
-            <button class="button primary" id="generate-report" type="button">Create report</button>
-            <button class="button secondary" id="print-report" type="button" disabled>Print</button>
+          <div class="report-actions">
+            <button class="button primary" id="generate-report" type="submit">Create report</button>
+            <button class="button secondary" id="print-report" type="button" disabled>Print / Save PDF</button>
           </div>
-        </div>
-        <p id="report-type-description" class="field-hint"></p>
-        <p id="report-period-description" class="field-hint"></p>
-        <p id="report-connection" class="report-notice" role="status"></p>
-        <p id="report-queue" class="report-notice"></p>
+        </form>
+        <p id="report-connection" class="report-notice" role="status" hidden></p>
+        <p id="report-queue" class="report-notice" hidden></p>
         <p id="report-error" class="form-error" role="alert" hidden></p>
       </div>
-      <div id="report-output" aria-live="polite"></div>
+      <p id="report-status" class="sr-only" role="status"></p>
+      <div id="report-output"><div class="rpt-placeholder"><strong>No report yet</strong><p>Choose a report and select Create report.</p></div></div>
     </section>
-    <section id="view-team" class="view" hidden><div class="page-heading"><div><div class="eyebrow">WORKSPACE</div><h1>Team</h1></div><button class="button primary" id="add-user">+ &nbsp; Add teammate</button></div>
+    <section id="view-team" class="view" hidden><div class="page-heading"><div><h1>Team</h1></div><button class="button primary" id="add-user">+ &nbsp; Add teammate</button></div>
       <details class="help-drawer"><summary>Roles and access</summary><p>Owners manage the team. Managers manage stock and reports. Staff record sales. Viewers can only view workspace information. Teammate accounts belong to this company workspace.</p></details>
-      <div class="section-bar"><div><h2>People <span class="count" id="team-count"></span></h2></div><button class="button secondary" id="sheets-export">Export to Sheets</button></div><div id="team-list" class="panel"></div></section>
-    <section id="view-subscription-required" class="view" hidden><div class="page-heading"><div><div class="eyebrow">ACCOUNT</div><h1>Subscription needed</h1><p class="muted">This business needs an active subscription before inventory can be used.</p></div></div><div class="panel empty"><strong>Ask your business owner to activate the plan.</strong><p>Once the subscription is active, reload this page to continue.</p><button class="button secondary" type="button" onclick="location.reload()">Reload</button></div></section>
-    <section id="view-manage-account" class="view" hidden aria-labelledby="account-title"><div class="page-heading"><div><div class="eyebrow">YOUR ACCOUNT</div><h1 id="account-title">Manage account</h1></div></div>
+      <div class="section-bar"><div><h2>People <span class="count" id="team-count"></span></h2></div></div><div id="team-list" class="panel"></div></section>
+    <section id="view-subscription-required" class="view" hidden><div class="page-heading"><div><div class="eyebrow">ACCOUNT</div><h1>Subscription needed</h1></div></div><div class="panel empty"><strong>Ask your business owner to activate the plan.</strong><p>Once the subscription is active, reload this page to continue.</p><button class="button secondary" type="button" onclick="location.reload()">Reload</button></div></section>
+    <section id="view-manage-account" class="view" hidden aria-labelledby="account-title"><div class="page-heading"><div><div class="eyebrow">ACCOUNT</div><h1 id="account-title">Manage account</h1></div></div>
       <details class="help-drawer"><summary>Account and business access</summary><p>Your account is your sign-in identity. It can have access to several separate businesses. Updating your name, email or password applies to this account everywhere.</p></details>
       <div class="account-layout"><section class="panel account-card"><div class="section-bar"><div><div class="eyebrow">PROFILE</div><h2>Sign-in details</h2></div></div><form id="account-form"><label>Your name<input name="name" required maxlength="200" autocomplete="name"></label><label>Email address<input name="email" type="email" required maxlength="254" autocomplete="email"></label><div class="account-password-note">Confirm changes with your current password. Leave the new password blank to keep it.</div><label>Current password<input name="current_password" type="password" required minlength="6" maxlength="256" autocomplete="current-password"></label><label>New password <span class="optional">Optional</span><input name="new_password" type="password" minlength="6" maxlength="256" autocomplete="new-password" placeholder="At least 6 characters"></label><p class="form-error" role="alert" hidden></p><div class="account-form-actions"><button class="button primary" type="submit">Save account</button><span class="field-hint">Email and password changes affect every business.</span></div></form></section>
-      <section class="panel account-access"><div class="eyebrow">WORKSPACES</div><h2>Your business access</h2><div id="account-business-access" class="account-access-list"></div><button class="button secondary" id="account-manage-businesses" type="button">Manage businesses</button></section></div>
+      <section class="panel account-access"><h2>Your business access</h2><div id="account-business-access" class="account-access-list"></div><button class="button secondary" id="account-manage-businesses" type="button">Manage businesses</button></section></div>
     </section>
     <section id="view-businesses" class="view" hidden><div class="page-heading"><div><div class="eyebrow">ACCOUNT</div><h1>Businesses</h1></div><button class="button primary" id="add-business">+ &nbsp; Add business</button></div>
       <details class="help-drawer"><summary>How businesses and access work</summary><p>Products, stock, sales, team and reports stay within each business. Basic includes one business, Standard includes two to five, and Premium includes unlimited businesses. In development mode, business creation is open for testing. Owners can delete an extra business after syncing devices and confirming its exact name.</p></details>
       <div class="business-count-row"><h2>Your businesses</h2><span id="business-count" class="count"></span></div><div id="business-list" class="panel"></div>
     </section>
-    <section id="view-billing" class="view" hidden aria-labelledby="billing-title"><div class="page-heading pricing-heading"><div><div class="eyebrow">ACCOUNT PLANS</div><h1 id="billing-title">Billing</h1></div><a class="text-button" href="#manage-account" data-view="manage-account">Account settings</a></div>
+    <section id="view-billing" class="view" hidden aria-labelledby="billing-title"><div class="page-heading pricing-heading"><div><div class="eyebrow">SUBSCRIPTION</div><h1 id="billing-title">Billing</h1></div><a class="text-button" href="#manage-account" data-view="manage-account">Account settings</a></div>
       <div class="pricing-summary panel" id="subscription-status"></div>
       <section class="payment-method-panel panel" aria-labelledby="payment-method-title"><div class="payment-method-heading"><div><div class="eyebrow">PAYMENT METHOD</div><h2 id="payment-method-title">Saved card</h2></div><span class="payment-secure-label">Securely managed by Paystack</span></div><div id="payment-method-content" class="payment-method-content"><p class="muted">Checking saved payment method…</p></div></section>
       <div class="billing-dev-banner" id="billing-dev-banner" role="note" hidden><span class="billing-dev-icon" aria-hidden="true">i</span><p><strong>Development billing</strong><span>Paid checkout is not fully configured. Add the Paystack plan codes to .env before testing checkout. You can continue testing after the trial.</span></p></div>
@@ -286,17 +441,17 @@
 </section>
 <section class="form-section" aria-labelledby="product-pricing-heading">
 <div id="product-pricing-heading" class="eyebrow form-section-title">PRICING</div>
-<div class="form-grid pricing-grid"><label>Selling price / item<input name="price" type="number" required min="0" max="10000000" step="0.01" placeholder="0.00" aria-describedby="selling-price-hint"></label><label>Wholesale price / item<input name="wholesale_price" type="number" min="0" max="10000000" step="0.01" placeholder="Calculated from cost and selling price" aria-describedby="wholesale-price-hint"></label><div class="wholesale-tools"><p id="wholesale-price-hint" class="field-hint">Enter Selling Price and Cost Price to calculate automatically. You can also enter a manual wholesale price.</p><button id="wholesale-auto" type="button" hidden class="text-button">Use calculated price</button></div></div>
+<div class="form-grid pricing-grid"><label>Selling price / item<input name="price" type="number" required min="0" max="10000000" step="0.01" placeholder="0.00" aria-describedby="selling-price-hint"></label><label>Wholesale price / item<input name="wholesale_price" type="number" min="0" max="10000000" step="0.01" placeholder="Calculated from cost and selling price" aria-describedby="wholesale-price-hint"></label><div class="wholesale-tools"><p id="wholesale-price-hint" class="field-hint">Uses the selling price and cost unless you enter your own wholesale price.</p><button id="wholesale-auto" type="button" hidden class="text-button">Use calculated price</button></div></div>
 </section>
 <section class="form-section" aria-labelledby="product-stock-heading">
 <div id="product-stock-heading" class="eyebrow form-section-title">STOCK AND COST</div>
-<div class="form-grid"><label id="initial-quantity-label">Current quantity<input name="quantity" type="number" min="0" max="1000000000" step="1" value="0" required></label><label id="purchase-cost-label">Cost price / item <span class="optional">Optional</span><input name="purchase_cost" type="number" min="0" max="10000000" step="0.01" placeholder="Leave blank if unknown" aria-describedby="purchase-cost-hint"></label><label>Low-stock alert at<input name="reorder_level" type="number" required min="0" max="1000000000" step="1" aria-describedby="low-stock-hint" value="0"></label><div id="edit-product-actions" class="product-action-buttons" hidden><div class="heading-actions"><button id="edit-open-stock" type="button" class="button secondary">Adjust stock</button><button id="edit-open-cost" type="button" class="button secondary">Cost Price</button></div></div></div>
+<div class="form-grid"><label id="initial-quantity-label">Items in stock<input name="quantity" type="number" min="0" max="1000000000" step="1" value="0" required></label><label id="purchase-cost-label">Cost price / item <span class="optional">Optional</span><input name="purchase_cost" type="number" min="0" max="10000000" step="0.01" placeholder="Leave blank if unknown" aria-describedby="purchase-cost-hint"></label><label>Mark stock low at<input name="reorder_level" type="number" required min="0" max="1000000000" step="1" aria-describedby="low-stock-hint" value="0"></label><div id="edit-product-actions" class="product-action-buttons" hidden><div class="heading-actions"><button id="edit-open-stock" type="button" class="button secondary">Adjust stock</button><button id="edit-open-cost" type="button" class="button secondary">Cost Price</button></div></div></div>
 </section>
-<details class="help-drawer form-help"><summary>Field guide</summary><p id="product-code-hint">A unique code to identify this product.</p><p id="selling-price-hint">How much will you sell each item for? Enter the selling price per item in your company?s currency.</p><p id="purchase-cost-hint">What did you pay for each item? Enter purchase cost per item, not the total for a batch. Leave blank if unknown.</p><p id="low-stock-hint">Show stock as low when this many items are left. For example, enter 5 to mark stock as low when 5 or fewer are left. Enter 0 to mark it out of stock when none are left. No messages are sent.</p><p>How many items do you have now? Enter your current quantity.</p></details>
+<details class="help-drawer form-help"><summary>Field guide</summary><p id="product-code-hint">A unique code to identify this product.</p><p id="selling-price-hint">How much will you sell each item for?</p><p id="purchase-cost-hint">What did you pay for each item? Leave blank if unknown.</p><p id="low-stock-hint">Enter 5 to mark stock low at 5 or fewer items. Enter 0 to flag only out-of-stock products. No messages are sent.</p></details>
 <p class="form-error" role="alert" hidden></p><div class="dialog-actions"><button type="button" class="button secondary close-dialog">Cancel</button><button class="button primary" type="submit">Save product</button></div></form></dialog>
 <dialog id="adjust-dialog"><div class="dialog-head"><div><div class="eyebrow">STOCK</div><h2>Adjust stock</h2><p class="muted" id="adjust-product"></p></div><button class="icon-button close-dialog" aria-label="Close dialog">×</button></div><form id="adjust-form"><input name="id" type="hidden"><label>Quantity change<input name="delta" type="number" required step="1" min="-1000000000" max="1000000000" placeholder="e.g. 10 or -2"></label><label id="restock-cost-label">Cost price / item <span class="optional">Optional</span><input name="purchase_cost" type="number" min="0" max="10000000" step="0.01" placeholder="Leave blank to keep the saved cost price"></label><label>Reason<input name="reason" required maxlength="500" placeholder="e.g. Delivery or stock count"></label><details class="help-drawer form-help"><summary>Adjustment guide</summary><p>Enter a positive number to add stock or a negative number to remove stock. Reductions need an online connection and no pending changes. For a restock, a new cost price is optional. Leave it blank to keep the saved cost price; if none is saved, the cost remains unknown. Zero is allowed.</p></details><p class="form-error" role="alert" hidden></p><div class="dialog-actions"><button type="button" class="button secondary close-dialog">Cancel</button><button class="button primary" type="submit">Save adjustment</button></div></form></dialog>
-<dialog id="set-cost-dialog"><div class="dialog-head"><div><div class="eyebrow">COST PRICE</div><h2>Cost Price</h2><p class="muted" id="set-cost-product"></p></div><button class="icon-button close-dialog" aria-label="Close dialog">×</button></div><form id="set-cost-form"><input name="id" type="hidden"><label>Cost price / item<input name="purchase_cost" type="number" min="0" max="10000000" step="0.01" required placeholder="0.00"></label><label><input name="confirmed" type="checkbox" required> I understand this updates the saved cost price and current stock valuation.</label><p class="field-hint">Online only. Sync or resolve saved changes first.</p><p class="form-error" role="alert" hidden></p><div class="dialog-actions"><button type="button" class="button secondary close-dialog">Cancel</button><button class="button primary" type="submit">Save Cost Price</button></div></form></dialog>
-<dialog id="sale-dialog" class="dialog-wide"><div class="dialog-head"><div><div class="eyebrow">SALE</div><h2 id="sale-dialog-title">Record a sale</h2><p class="muted">Review products and quantities before the sale is saved.</p></div><button class="icon-button close-dialog" aria-label="Close dialog">×</button></div><form id="sale-form"><section id="sale-edit-pane"><div id="sale-items"></div><button type="button" class="text-button add-line" id="add-sale-item">+ Add product</button><label>Note <span id="sale-note-requirement" class="optional">Optional</span><input name="note" maxlength="500" placeholder="Add a note"><span id="sale-note-hint" class="field-hint">A note is required if you sell below the selected retail or wholesale price.</span></label><div class="sale-total"><div><strong>Estimated total</strong></div><strong id="sale-total">0.00</strong></div><p id="draft-status" class="field-hint" role="status"></p></section><section id="sale-review-pane" class="sale-review" hidden aria-labelledby="sale-review-title"><div class="eyebrow">REVIEW SALE</div><h3 id="sale-review-title">Confirm before saving</h3><p class="muted">Check the items, quantities, and prices below.</p><div id="sale-review-items" class="sale-review-items"></div><div class="sale-review-total"><span>Estimated total</span><strong id="sale-review-total">0.00</strong></div><p class="sale-review-note" id="sale-review-note" hidden></p><p class="sale-review-sync-note">Stock and prices are checked again when this sale syncs.</p><label class="sale-confirm-check"><input id="sale-confirm-check" type="checkbox"> I confirm these sale details are correct.</label></section><p class="form-error" role="alert" hidden></p><div class="dialog-actions" id="sale-edit-actions"><button type="button" class="button secondary close-dialog">Close</button><button class="button primary" type="submit">Review sale</button></div><div class="dialog-actions" id="sale-review-actions" hidden><button id="sale-back-to-edit" type="button" class="button secondary">Back to edit</button><button id="confirm-sale" type="button" class="button primary" disabled>Confirm &amp; save sale</button></div></form></dialog>
+<dialog id="set-cost-dialog"><div class="dialog-head"><div><div class="eyebrow">COST PRICE</div><h2>Cost Price</h2><p class="muted" id="set-cost-product"></p></div><button class="icon-button close-dialog" aria-label="Close dialog">×</button></div><form id="set-cost-form"><input name="id" type="hidden"><label>Cost price / item<input name="purchase_cost" type="number" min="0" max="10000000" step="0.01" required placeholder="0.00"></label><label><input name="confirmed" type="checkbox" required> Apply this cost to all current stock. Past sales stay unchanged.</label><p class="field-hint">Online only. Sync or resolve saved changes first.</p><p class="form-error" role="alert" hidden></p><div class="dialog-actions"><button type="button" class="button secondary close-dialog">Cancel</button><button class="button primary" type="submit">Save Cost Price</button></div></form></dialog>
+<dialog id="sale-dialog" class="dialog-wide"><div class="dialog-head"><div><h2 id="sale-dialog-title">Record a sale</h2></div><button class="icon-button close-dialog" aria-label="Close dialog">×</button></div><form id="sale-form"><section id="sale-edit-pane"><div id="sale-items"></div><button type="button" class="text-button add-line" id="add-sale-item">+ Add product</button><label>Note <span id="sale-note-requirement" class="optional">Optional</span><input name="note" maxlength="500" placeholder="Add a note"><span id="sale-note-hint" class="field-hint">A note is required if you sell below the selected retail or wholesale price.</span></label><div class="sale-total"><div><strong>Estimated total</strong></div><strong id="sale-total">0.00</strong></div><p id="draft-status" class="field-hint" role="status"></p></section><section id="sale-review-pane" class="sale-review" hidden aria-labelledby="sale-review-title"><div class="eyebrow">REVIEW SALE</div><h3 id="sale-review-title">Confirm before saving</h3><div id="sale-review-items" class="sale-review-items"></div><div class="sale-review-total"><span>Estimated total</span><strong id="sale-review-total">0.00</strong></div><p class="sale-review-note" id="sale-review-note" hidden></p><p class="sale-review-sync-note">Stock and prices are checked again when this sale syncs.</p><label class="sale-confirm-check"><input id="sale-confirm-check" type="checkbox"> I confirm these sale details are correct.</label></section><p class="form-error" role="alert" hidden></p><div class="dialog-actions" id="sale-edit-actions"><button type="button" class="button secondary close-dialog">Close</button><button class="button primary" type="submit">Review sale</button></div><div class="dialog-actions" id="sale-review-actions" hidden><button id="sale-back-to-edit" type="button" class="button secondary">Back to edit</button><button id="confirm-sale" type="button" class="button primary" disabled>Confirm &amp; save sale</button></div></form></dialog>
 <dialog id="import-dialog" class="dialog-wide"><div class="dialog-head"><div><div class="eyebrow">SPREADSHEET IMPORT</div><h2 id="import-title">Import spreadsheet</h2><p class="muted" id="import-description"></p></div><button class="icon-button close-dialog" type="button" aria-label="Close dialog">×</button></div><form id="import-form"><input id="import-kind" type="hidden"><label>Choose a CSV or Excel file<input id="import-file" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required></label><p class="field-hint">Use the <a id="import-template" href="#" download>sample spreadsheet</a>. The first row must contain column headings. Blank prices and costs stay unknown. Imports need a connection and an empty saved-change queue.</p><label id="import-stock-option" class="confirm-check" hidden><input id="import-deduct-stock" type="checkbox"> Also subtract imported quantities from current stock. Leave unchecked for past sales if current stock already reflects them.</label><div id="import-preview" class="panel" hidden><p id="import-summary" role="status"></p><ul id="import-errors"></ul></div><p id="import-status" class="form-error" role="alert" hidden></p><div class="dialog-actions"><button id="import-preview-button" type="button" class="button secondary">Check spreadsheet</button><button id="import-submit" class="button primary" type="submit" disabled>Import</button></div></form></dialog>
 <dialog id="delete-all-products-dialog" class="dialog-wide"><div class="dialog-head"><div><div class="eyebrow">DESTRUCTIVE ACTION</div><h2>Delete all products?</h2><p class="muted">This permanently deletes the current product catalog and its stock movement history. Confirmed sales are preserved; if any product has recorded sales, this action will stop without deleting anything. Sync all devices first; unsynced offline changes may not sync after a product is deleted.</p></div><button class="icon-button close-dialog" type="button" aria-label="Close dialog">×</button></div><form id="delete-all-products-form"><p id="delete-all-products-count" role="status"></p><label>Type <strong id="delete-all-products-business"></strong> to confirm<input name="confirmation" required autocomplete="off" spellcheck="false"></label><label class="confirm-check"><input name="acknowledge" type="checkbox" required>I understand this permanently removes every product and its stock movement history from this business.</label><p class="form-error" role="alert" hidden></p><div class="dialog-actions"><button type="button" class="button secondary close-dialog">Cancel</button><button id="delete-all-products-submit" class="button danger" type="submit" disabled>Delete all products</button></div></form></dialog>
 <dialog id="user-dialog"><div class="dialog-head"><div><div class="eyebrow">YOUR PEOPLE</div><h2>Add teammate</h2></div><button class="icon-button close-dialog" aria-label="Close dialog">×</button></div><form id="user-form"><label>Full name<input name="name" required maxlength="200" autocomplete="name"></label><label>Email address<input name="email" type="email" required maxlength="254" autocomplete="email"></label><label>Password for a new account<input name="password" type="password" minlength="6" maxlength="256" autocomplete="new-password"><span class="field-hint">At least 6 characters. Existing accounts keep their password.</span></label><label>Role<select name="role"><option value="manager">Manager</option><option value="staff">Staff</option><option value="viewer">Viewer</option></select><span class="field-hint">Managers manage inventory; staff can make sales; viewers have read-only access.</span></label><p class="form-error" role="alert" hidden></p><div class="dialog-actions"><button type="button" class="button secondary close-dialog">Cancel</button><button class="button primary" type="submit">Add teammate</button></div></form></dialog>

@@ -80,7 +80,6 @@ class BackendTests(unittest.TestCase):
         self.b.request('POST','/api/login',{'email':'s@example.com','password':'password12345'})
         self.assertEqual(self.b.request('GET','/api/users')[0],403)
         self.assertEqual(self.product(self.b)[0],403)
-        self.assertEqual(self.b.request('POST','/api/sheets/export',{})[0],403)
         self.assertEqual(self.a.request('POST',f"/api/users/{u['id']}/disable",{})[0],200)
         self.assertFalse(self.b.request('GET','/api/session')[1]['authenticated'])
     def test_stock_atomic_sales_and_persistence(self):

@@ -65,7 +65,7 @@ class ReportJobTests(unittest.TestCase):
                 (6, 2, 'beta-owner@example.invalid', 'owner', 0),
                 (7, 3, 'disabled-owner@example.invalid', 'owner', 1),
             ])
-            db.executemany('INSERT INTO products VALUES (?,?,?,?,?,?,?,?)', [
+            db.executemany('INSERT INTO products (id,company_id,name,sku,category,price_cents,quantity,reorder_level) VALUES (?,?,?,?,?,?,?,?)', [
                 (1, 1, 'Current Bolts', 'SHARED', '', 500, 2, 2),
                 (2, 1, 'Merch', 'A-02', '', 1000, 10, 2),
                 (3, 2, 'Beta-only Part', 'SHARED', '', 250, 0, 1),
@@ -160,7 +160,7 @@ class ReportJobTests(unittest.TestCase):
 
     def test_email_low_stock_number_includes_equal_and_zero(self):
         with closing(self.connect()) as db, db:
-            db.executemany('INSERT INTO products VALUES (?,?,?,?,?,?,?,?)', [
+            db.executemany('INSERT INTO products (id,company_id,name,sku,category,price_cents,quantity,reorder_level) VALUES (?,?,?,?,?,?,?,?)', [
                 (10 + qty, 1, f'Example {qty}', f'EX-{qty}', '', 100, qty, 3)
                 for qty in range(5)
             ])

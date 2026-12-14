@@ -37,7 +37,6 @@ The service worker (`static/sw.js`) caches the application shell for offline sta
 | `static/styles.css` | Theme tokens, component styles, responsive behavior, and reduced-motion support. |
 | `spreadsheet_import.py` | CSV/XLSX parsing, header normalization, and row validation. |
 | `reports.py` | Manual/scheduled report calculations and SMTP delivery CLI. |
-| `sheets.py` | Optional company-scoped Google Sheets export. |
 | `migrate_sqlite_to_postgres.py` | Guarded one-way transfer into PostgreSQL. |
 | `supabase/migrations/` | PostgreSQL schema evolution. |
 | `ops/` | Example scheduler and protected report configuration template. |
@@ -58,7 +57,7 @@ The service worker (`static/sw.js`) caches the application shell for offline sta
 - Staff: record sales and view inventory/sales; cost and profit fields are not returned by product/sales APIs.
 - Viewer: read inventory and sales; cost and profit fields are not returned by product/sales APIs.
 
-The browser hides role-specific controls for usability, but the API must enforce each permission. When adding a sensitive field, review API payloads, CSV/Sheets exports, cached browser state, and reports, not only the rendered page.
+The browser hides role-specific controls for usability, but the API must enforce each permission. When adding a sensitive field, review API payloads, CSV exports, cached browser state, and reports, not only the rendered page.
 
 ## Important invariants
 

@@ -11,7 +11,6 @@ from pathlib import Path
 from uuid import uuid4
 
 import app
-import sheets
 
 
 class CostVerification(unittest.TestCase):
@@ -122,19 +121,6 @@ class CostVerification(unittest.TestCase):
         self.assertEqual(status, 200)
         csv_rows = {r['sku']: r for r in csv.DictReader(io.StringIO(raw))}
         self.assertEqual((csv_rows['WEIGHTED']['average_purchase_cost_cents'], csv_rows['WEIGHTED']['stock_value_at_cost_cents']), ('300', '5100'))
-        # Directly generate Sheets rows from live API outputs; no Sheets request.
-        products = self.call('GET', '/api/products')[1]
-        inventory_rows, sale_rows = sheets._rows(1, 'Local', products, self.call('GET', '/api/sales')[1])
-        inventory = [dict(zip(inventory_rows[0], row)) for row in inventory_rows[1:]]
-        exported_sales = [dict(zip(sale_rows[0], row)) for row in sale_rows[1:]]
-        weighted = next(row for row in inventory if row['sku'] == 'WEIGHTED')
-        weighted_sale = next(row for row in exported_sales if row['item_sku'] == 'WEIGHTED')
-        self.assertEqual((weighted['average_purchase_cost_cents'], weighted['stock_value_at_cost_cents']), (300, 5100))
-        self.assertEqual((weighted_sale['item_cost_cents'], weighted_sale['item_gross_profit_cents']), (900, 600))
-        unknown = [r for r in exported_sales if r['item_sku'] == 'LEGACY' and r['item_cost_cents'] == '']
-        self.assertEqual(len(unknown), 2)
-        self.assertTrue(all(r['item_gross_profit_cents'] == '' for r in unknown))
-
 
     def test_queued_restock_does_not_apply_to_replacement_product(self):
         """A queued restock cannot affect a replacement product with the same ID."""

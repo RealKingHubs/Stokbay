@@ -34,9 +34,8 @@ For optional PostgreSQL development, install `requirements.txt` and set `DATABAS
 | Offline cache and app-shell behavior | `static/sw.js`, `static/offline.js` |
 | CSV/XLSX import rules | `spreadsheet_import.py`, `app.py`, import fixtures/tests |
 | Report math and scheduled email delivery | `reports.py` |
-| Google Sheets export | `sheets.py`, `requirements-sheets.txt` |
 | Render startup and hosted environment | `wsgi.py`, `render.yaml`, `RUNBOOK.md` |
-| Runtime and test dependencies | `requirements.txt`, `requirements-sheets.txt`, CI workflow |
+| Runtime and test dependencies | `requirements.txt`, CI workflow |
 
 ## Data and migrations
 
@@ -49,4 +48,4 @@ For optional PostgreSQL development, install `requirements.txt` and set `DATABAS
 
 ## Secrets and private data
 
-`.env`, database files, user exports, SMTP configuration, Google credentials, and report previews may contain secrets or business data. They should not be committed, attached to issues, or copied into test fixtures. Use synthetic data for tests and support examples.
+`.env`, database files, user exports, SMTP configuration, and report previews may contain secrets or business data. They should not be committed, attached to issues, or copied into test fixtures. Use synthetic data for tests and support examples.

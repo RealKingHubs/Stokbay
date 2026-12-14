@@ -24,32 +24,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs, quote
 from uuid import UUID
+from env_config import load_dotenv
 from database import (INTEGRITY_ERRORS, apply_postgres_schema,
                       connect as connect_database, using_postgres)
 from spreadsheet_import import SpreadsheetError, parse_products, parse_sales, read_spreadsheet
 
 ROOT = Path(__file__).resolve().parent
-
-def load_dotenv(path=None):
-    """Load simple KEY=value settings without overriding the process environment."""
-    source = Path(path) if path else ROOT / '.env'
-    try:
-        lines = source.read_text(encoding='utf-8').splitlines()
-    except FileNotFoundError:
-        return
-    for line in lines:
-        value = line.strip()
-        if not value or value.startswith('#') or '=' not in value:
-            continue
-        key, raw = value.split('=', 1)
-        key = key.strip()
-        raw = raw.strip()
-        if re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', key):
-            if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ('"', "'"):
-                raw = raw[1:-1]
-            os.environ.setdefault(key, raw)
-
-load_dotenv()
 DB = os.environ.get('INVENTORY_DB', str(ROOT / 'inventory.db'))
 MAX_BODY = 65536
 MAX_IMPORT_BODY = 5 * 1024 * 1024 + 65536
@@ -1412,14 +1392,30 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == 'GET' and path == '/api/reports':
                 self.require(user, {'owner', 'manager'})
                 params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
-                if set(params) != {'period'} or len(params['period']) != 1 or params['period'][0] not in {'day','3days','week','month','year'}:
+                if set(params) != {'period'} or len(params['period']) != 1 or params['period'][0] not in {'day','3days','week','month','year','stock'}:
                     raise APIError(400, 'Invalid period')
                 import reports
                 try:
                     zone = reports.ZoneInfo(os.environ.get('REPORT_TIMEZONE', 'Africa/Lagos'))
                 except (reports.ZoneInfoNotFoundError, ValueError):
-                    raise APIError(500, 'Reporting timezone is unavailable')
+                    raise APIError(503, 'Reporting time zone is unavailable. Ask your administrator to check the time zone setup.')
                 period = params['period'][0]
+                def stock_fields(report):
+                    return {
+                        'inventory_units': report.inventory_units,
+                        'inventory_cents': None if report.inventory_value_unknown else report.inventory_cents,
+                        'low_stock': [{'name': name, 'sku': sku, 'quantity': qty, 'reorder_level': level}
+                                      for name, sku, qty, level in report.low_stock],
+                    }
+                if period == 'stock':
+                    generated_at, report = reports.inventory_snapshot(db, cid, zone)
+                    if report is None:
+                        raise APIError(401, 'Authentication required')
+                    return self.send_data(200, {
+                        'company_name': report.name, 'period': period,
+                        'timezone': zone.key, 'generated_at': generated_at.isoformat(),
+                        **stock_fields(report),
+                    })
                 window = reports.manual_window(period, zone)
                 generated_at, result = reports.read_reports(db, window, company_id=cid, generated_at=window.end)
                 if not result:
@@ -1432,14 +1428,10 @@ class Handler(BaseHTTPRequestHandler):
                     'start': window.start.isoformat(), 'end': window.end.isoformat(),
                     'timezone': zone.key, 'generated_at': generated_at.isoformat(),
                     'sales_count': report.sale_count, 'total_cents': report.sales_cents,
-                    'discount_cents': report.discount_cents,
                     'sales_before_discount_cents': (None if report.discount_cents is None else report.sales_cents + report.discount_cents),
                     'units_sold': report.units_sold, 'average_cents': report.average_sale_cents,
                     'top_units': ranked(report.top_units), 'top_revenue': ranked(report.top_revenue),
-                    'inventory_units': report.inventory_units,
-                    'inventory_cents': None if report.inventory_value_unknown else report.inventory_cents,
-                    'low_stock': [{'name': name, 'sku': sku, 'quantity': qty, 'reorder_level': level}
-                                  for name, sku, qty, level in report.low_stock],
+                    **stock_fields(report),
                     **reports.report_detail(report),
                 })
             if self.command == 'GET' and path == '/api/export.csv':
@@ -1454,6 +1446,24 @@ class Handler(BaseHTTPRequestHandler):
                         vals.append(v)
                     writer.writerow(vals)
                 return self.send_data(200,output.getvalue().encode('utf-8'), 'text/csv; charset=utf-8', {'Content-Disposition':'attachment; filename="inventory.csv"'})
+            if self.command == 'GET' and path == '/api/sales/export.csv':
+                output=io.StringIO(newline=''); writer=csv.writer(output)
+                fields=['sale_id','created_at','sale_total_cents','created_by','sale_note','item_name','item_sku','quantity','price_type','unit_price_cents','original_price_cents','reference_price_cents','discount_cents']
+                if financial_access: fields += ['item_cost_cents','item_gross_profit_cents']
+                writer.writerow(fields)
+                for sale in sales_list(db,cid,financial_access):
+                    for item in sale['items'] or [None]:
+                        values=[sale['id'],sale['created_at'],sale['total_cents'],sale['created_by'],sale.get('note',''),
+                                item.get('name','') if item else '',item.get('sku','') if item else '',
+                                item.get('quantity','') if item else '',item.get('price_type') or '' if item else '',
+                                item.get('unit_price_cents','') if item else '',item.get('original_price_cents') if item and item.get('original_price_cents') is not None else '',
+                                item.get('reference_price_cents') if item and item.get('reference_price_cents') is not None else '',
+                                item.get('discount_cents') if item and item.get('discount_cents') is not None else '']
+                        if financial_access:
+                            values += [item.get('cost_total_cents') if item and item.get('cost_total_cents') is not None else '',
+                                       item.get('gross_profit_cents') if item and item.get('gross_profit_cents') is not None else '']
+                        writer.writerow(["'"+v if isinstance(v,str) and v.lstrip(' \t\r\n').startswith(('=','+','-','@')) else v for v in values])
+                return self.send_data(200,output.getvalue().encode('utf-8'), 'text/csv; charset=utf-8', {'Content-Disposition':'attachment; filename="sales.csv"'})
             if self.command == 'GET' and path == '/api/users':
                 self.require(user,{'owner'})
                 return self.send_data(200,[dict(r) for r in db.execute('''SELECT u.id,u.name,u.email,m.role FROM company_memberships m
@@ -1711,18 +1721,6 @@ class Handler(BaseHTTPRequestHandler):
                     response['replayed'] = False
                 db.commit()
                 return self.send_data(201, response)
-            if self.command=='POST' and path=='/api/sheets/export':
-                self.require(user,{'owner'})
-                try:
-                    import sheets
-                    result=sheets.export_company(cid,user['company_name'],product_list(db,cid),sales_list(db,cid))
-                except ImportError:
-                    raise APIError(503,'Sheets export is unavailable')
-                except Exception as exc:
-                    if 'sheets' in locals() and isinstance(exc,getattr(sheets,'SheetExportError',())):
-                        raise APIError(502,str(exc))
-                    raise
-                return self.send_data(200,{'ok':True,'result':result})
             if self.command == 'POST' and path.startswith('/api/') and 'import' in path.lower():
                 raise APIError(404,f'Spreadsheet import endpoint not found: {path}')
             raise APIError(404,'Not found')

@@ -1,7 +1,7 @@
 'use strict';
 // Bump the version when changing the shell files. This worker never handles APIs.
 const prefix = 'stockroom-shell-';
-const cacheName = `${prefix}v83`;
+const cacheName = `${prefix}v84`;
 const files = ['/', '/styles.css', '/offline.js', '/app.js'];
 self.addEventListener('install', event => {
   event.waitUntil((async () => {

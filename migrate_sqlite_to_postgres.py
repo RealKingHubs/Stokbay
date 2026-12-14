@@ -10,6 +10,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
+import env_config  # Load DATABASE_URL from the shared .env for local migrations.
 from database import ROOT, _split_sql_script
 
 

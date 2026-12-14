@@ -39,7 +39,7 @@ class ManualReportTests(unittest.TestCase):
                 client = Client(self.server.server_port)
                 client.cookie = 'session=' + token
                 self.clients[uid] = client
-            db.executemany('INSERT INTO products VALUES (?,?,?,?,?,?,?,?)', [
+            db.executemany('INSERT INTO products (id,company_id,name,sku,category,price_cents,quantity,reorder_level) VALUES (?,?,?,?,?,?,?,?)', [
                 (1,1,'Current Widget','A','',125,1,1), (2,2,'Secret','B','',600,20,1)])
             db.executemany('INSERT INTO sales VALUES (?,?,?,?,?,?)', [
                 (1,1,'2025-03-09T23:00:00.000Z',100,'test',''), # local start
@@ -67,7 +67,7 @@ class ManualReportTests(unittest.TestCase):
     def test_contract_isolation_and_fractional_as_of(self):
         status, data, headers = self.clients[1].request('GET','/api/reports?period=day')
         self.assertEqual(status, 200)
-        self.assertEqual(set(data), {'company_name','period','label','start','end','timezone','generated_at','sales_count','total_cents','units_sold','average_cents','top_units','top_revenue','inventory_units','inventory_cents','low_stock','product_summary','total_cost_cents','gross_profit_cents','unknown_cost_units'})
+        self.assertEqual(set(data), {'company_name','period','label','start','end','timezone','generated_at','sales_count','total_cents','units_sold','average_cents','top_units','top_revenue','inventory_units','inventory_cents','low_stock','product_summary','total_cost_cents','gross_profit_cents','unknown_cost_units','discount_cents','unknown_discount_units','sales_before_discount_cents'})
         self.assertEqual((data['company_name'],data['sales_count'],data['total_cents'],data['units_sold'],data['average_cents']), ('Alpha',2,300,3,150))
         self.assertEqual(data['top_units'], [{'name':'Sold Widget','sku':'A','units':3,'revenue_cents':300}])
         self.assertEqual(data['top_revenue'], data['top_units'])
@@ -82,6 +82,33 @@ class ManualReportTests(unittest.TestCase):
         other = self.clients[5].request('GET','/api/reports?period=day')[1]
         self.assertEqual((other['company_name'],other['total_cents'] ),('Other',3000))
         self.assertNotIn('Widget',json.dumps(other))
+
+    def test_stock_only_excludes_archived_products_keeps_prior_sales(self):
+        with app.connect() as db:
+            db.execute('UPDATE products SET archived=1 WHERE id=1')
+            db.execute('INSERT INTO products (id,company_id,name,sku,category,price_cents,price_known,quantity,reorder_level) '
+                       "VALUES (3,1,'No price','C','',0,0,2,2)")
+        code, stock, headers = self.clients[1].request('GET','/api/reports?period=stock')
+        self.assertEqual(code, 200)
+        self.assertEqual(headers['Cache-Control'], 'no-store')
+        self.assertEqual(stock['period'], 'stock')
+        self.assertEqual(stock['inventory_units'], 2)
+        self.assertIsNone(stock['inventory_cents'])
+        self.assertEqual(stock['low_stock'], [{'name':'No price','sku':'C','quantity':2,'reorder_level':2}])
+        self.assertNotIn('product_summary', stock)
+        self.assertEqual(self.clients[3].request('GET','/api/reports?period=stock')[0], 403)
+        with app.connect() as db:
+            calls = []
+            db.set_trace_callback(calls.append)
+            reports.inventory_snapshot(db, 1, ZoneInfo('Africa/Lagos'))
+        self.assertNotIn(' FROM SALES ', ' '.join(calls).upper())
+        self.assertNotIn('SALE_ITEMS', ' '.join(calls).upper())
+        _, sales, _ = self.clients[1].request('GET','/api/reports?period=day')
+        self.assertEqual(sales['units_sold'], 3)
+        self.assertEqual(sales['product_summary'][0]['name'], 'Sold Widget')
+        self.assertEqual(sales['inventory_units'], 2)
+        self.assertIsNone(sales['gross_profit_cents'])
+        self.assertIsNone(sales['discount_cents'])
 
     def test_periods_and_local_dst_boundaries(self):
         zone=ZoneInfo('America/New_York')

@@ -24,7 +24,7 @@ class MonthlyTests(unittest.TestCase):
             db.executescript(app.SCHEMA)
             db.executemany('INSERT INTO companies VALUES (?,?)',[(1,'Alpha'),(2,'Beta')])
             db.executemany('INSERT INTO users VALUES (?,?,?,?,?,?,?,?)',[(1,1,'O','a@example.invalid','x','x','owner',0),(2,1,'M','b@example.invalid','x','x','manager',0),(3,1,'S','s@example.invalid','x','x','staff',0),(4,2,'D','d@example.invalid','x','x','owner',1)])
-            db.execute('INSERT INTO products VALUES (1,1,"Widget","A","",100,3,1)')
+            db.execute('INSERT INTO products (id,company_id,name,sku,category,price_cents,quantity,reorder_level) VALUES (1,1,"Widget","A","",100,3,1)')
             db.executemany('INSERT INTO sales VALUES (?,?,?,?,?,?)',[(1,1,'2024-11-30T22:59:59.999Z',1,'x',''),(2,1,'2024-11-30T23:00:00Z',100,'x',''),(3,1,'2024-12-31T22:59:59.999Z',200,'x',''),(4,1,'2024-12-31T23:00:00Z',400,'x','')])
             db.commit()
         for name in ('SMTP','SMTP_SSL'):
