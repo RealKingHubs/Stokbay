@@ -1,0 +1,107 @@
+/* Stocbay app theme. Loaded after styles.css so it can re-skin the app and sign-in screens
+   with the same palette as the landing page. Tokens first, component tweaks after. */
+:root{--bg:#f7f4ec;--paper:#fffdf8;--ink:#14201b;--muted:#5b6761;--line:#e4dfd2;--green:#0f5b43;--green-dark:#0a4331;--lime:#e7f1ec;--yellow:#fbefd2;--radius:16px;--shadow:0 18px 40px -28px rgba(20,32,27,.35)}
+:root[data-effective-theme="dark"]{--bg-canvas:#0e1512;--bg-surface:#161f1b;--bg-surface-subtle:#1d2823;--border-subtle:#2a3832;--border-strong:#3b4b43;--text-primary:#ece8dd;--text-secondary:#c3c9c2;--text-muted:#98a39c;--accent-primary:#4cc19a;--accent-primary-soft:#173a2d;--shadow:none}
+:root[data-effective-theme="dark"] .button.primary{color:#08140f}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.page-heading h1,.section-heading h2,.section-bar h2,.auth-story h1,.auth-main h1,dialog h2,.metric strong{font-family:ui-serif,Georgia,"Times New Roman",serif;font-weight:700}
+.brand-mark{background:var(--green);color:#fff;border-radius:11px}
+.brand-dot,.heading-dot{color:#e8a33d}
+.button{border-radius:999px;font-weight:600;transition:transform .15s,background .15s}
+.button:hover{transform:translateY(-1px)}
+.button.secondary{background:var(--paper);border-color:var(--line)}
+.metric,.panel,.table-wrap,.card,.summary-banner{border-radius:var(--radius);box-shadow:var(--shadow)}
+.metric{background:var(--paper);border:1px solid var(--line);padding:24px}
+.summary-banner{background:var(--green);color:#fff}
+.sidebar{background:var(--paper);border-right:1px solid var(--line)}
+.nav-link{border-radius:12px;transition:background .15s}
+.nav-link:hover{background:var(--lime)}
+.nav-link.active,.nav-link[aria-current="page"]{background:var(--green);color:#fff}
+.topbar{backdrop-filter:blur(8px)}
+table{border-collapse:separate;border-spacing:0}
+tbody tr{transition:background .12s}
+tbody tr:hover{background:var(--lime)}
+th,td{border-bottom:1px solid var(--line)}
+input,select,textarea{border-radius:12px;border:1px solid var(--line);background:var(--paper);color:var(--ink)}
+input:focus,select:focus,textarea:focus{outline:3px solid #e8a33d;outline-offset:1px;border-color:var(--green)}
+dialog{border:1px solid var(--line);border-radius:22px;background:var(--paper);color:var(--ink);box-shadow:0 30px 80px -30px rgba(0,0,0,.45)}
+dialog::backdrop{background:rgba(14,21,18,.55)}
+.auth-story{background:#0f5b43}
+.auth-story h1{line-height:1.1}
+.badge{border-radius:999px}
+.page-wrap{padding-top:44px}
+@media (max-width:760px){.page-heading h1{font-size:30px}.metric{padding:18px}th,td{padding:12px}.button{min-height:46px}}
+@media (prefers-reduced-motion:reduce){.button,.nav-link,tbody tr{transition:none}.button:hover{transform:none}}
+
+/* Fixes and calmer layout (works in light, dark and system modes) */
+.breadcrumb,.breadcrumb span{color:var(--muted)}
+.breadcrumb strong{color:var(--ink)}
+.page-wrap details,.page-wrap details>summary{background:transparent}
+.sync-panel{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;font-size:13px}
+.sync-panel .muted{margin:0}
+.sync-actions{display:flex;align-items:center;gap:12px}
+.sync-actions .text-button{min-height:32px;padding:4px 0}
+#trust-device{border:1px solid var(--line);border-radius:999px;padding:4px 12px;background:var(--paper)}
+@media (max-width:900px){
+  .sidebar{position:static;height:auto;padding:14px 16px 6px}
+  .sidebar .workspace-label,.sidebar .nav-label{display:none}
+  .navigation{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto;padding:10px 0 6px;scrollbar-width:none}
+  .navigation::-webkit-scrollbar{display:none}
+  .nav-link{white-space:nowrap;flex:0 0 auto;padding:9px 14px}
+  .nav-link .nav-icon{display:none}
+  .breadcrumb{display:none}
+  .topbar{padding:8px 16px}
+  .page-wrap{padding-top:20px}
+  .page-heading{margin-bottom:20px}
+  .page-heading h1{font-size:30px}
+}
+.help-drawer{background:transparent;border-radius:0;box-shadow:none}
+@media (max-width:900px){
+  #workspace .navigation{flex-wrap:nowrap;overflow-x:auto;gap:6px;padding:10px 0 6px;scrollbar-width:none}
+  #workspace .sidebar{position:static}
+}
+
+/* Dark mode text fixes: old rules hard-coded light-theme greys and slates. */
+:root[data-effective-theme="dark"] :is(.auth-note,.field-hint,.optional,.metric-caption,.subline,.empty,.page-heading p,.section-heading p,.section-bar p,.eyebrow,.form-section-title,.nav-label,.workspace-label,.page-footer,#sync-detail,.sync-panel span,.view p:not([class])){color:var(--text-secondary)}
+:root[data-effective-theme="dark"] :is(.view h1,.view h2,.view h3,.breadcrumb strong,.empty strong,dialog h2,dialog h3,#sync-status){color:var(--text-primary)}
+:root[data-effective-theme="dark"] .skip-link{background:var(--bg-surface);color:var(--text-primary)}
+:root[data-effective-theme="dark"] .help-drawer summary{color:var(--accent-primary)}
+:root[data-effective-theme="dark"] #workspace :is(h1,h2,h3,h4){color:var(--text-primary)}
+:root[data-effective-theme="dark"] :is(.queue-clear>span:last-child,.sale-line-product>span,.sync-panel .muted,dialog p,dialog small){color:var(--text-muted)}
+:root[data-effective-theme="dark"] #sync-status{background:var(--bg-surface-subtle);border-color:var(--border-subtle)}
+:root[data-effective-theme="dark"] .button.secondary{background:var(--bg-surface);color:var(--text-primary);border-color:var(--border-subtle)}
+
+/* Contrast fixes found by auditing real data (invoices, billing, buttons). */
+:root:not([data-effective-theme="dark"]) :is(.inv-date,.inv-by,.inv-sku,.inv-th-name,.inv-th-num,.inv-no-discount,.plan-description,.plan-footnote,.profile-chevron,.page-heading p){color:var(--muted)}
+:root:not([data-effective-theme="dark"]) .button.primary{background:var(--green);color:#fff}
+:root:not([data-effective-theme="dark"]) .button.primary:hover{background:var(--green-dark)}
+:root:not([data-effective-theme="dark"]) .button.danger{background:#fff1f1;color:#9f1239;border-color:#fecdd3}
+:root[data-effective-theme="dark"] .button.danger{background:#3a1518;color:#fecaca;border-color:#5b2226}
+:root[data-effective-theme="dark"] .help-drawer,:root[data-effective-theme="dark"] .help-drawer[open]{background:transparent;border-color:var(--border-subtle)}
+@media (max-width:900px){
+  #sync-status{font-size:11px;padding:4px 9px}
+  .sync-panel{gap:4px 10px}
+  #trust-device{font-size:11px;min-height:30px;padding:3px 10px}
+  .sync-actions{margin-left:auto}
+}
+
+/* Divider lines: soft tokens in both themes instead of hard-coded near-white borders. */
+:root[data-effective-theme] :is(.nav-sub-label,.page-footer){border-top-color:var(--line)}
+:root[data-effective-theme] :is(.section-heading,.section-bar){border-bottom-color:var(--line)}
+:root[data-effective-theme="dark"] :is(.nav-sub-label,.page-footer){border-top-color:var(--border-subtle)}
+:root[data-effective-theme="dark"] :is(.section-heading,.section-bar){border-bottom-color:var(--border-subtle)}
+:root[data-effective-theme="dark"] .product-danger-zone *{border-top-color:#5b2226}
+
+/* Tables in dark mode: neutral header, faint stripe, and a dark hover colour (no navy, no pale flash). */
+:root[data-effective-theme="dark"]{--lime:#1f2c26;--yellow:#3a3018}
+:root[data-effective-theme="dark"] .table-wrap :is(thead,thead tr,thead th){background:var(--bg-surface-subtle);color:var(--text-secondary)}
+:root[data-effective-theme="dark"] .table-wrap tbody tr:nth-child(even){background:rgba(255,255,255,.025)}
+:root[data-effective-theme="dark"] .table-wrap tbody tr:hover{background:var(--lime)}
+:root[data-effective-theme="dark"] .table-wrap tbody tr:hover td{background:transparent;color:var(--text-primary)}
+
+/* Offline access toggle buttons share one quiet pill style. */
+#untrust-device{border:1px solid var(--line);border-radius:999px;padding:4px 12px;background:var(--paper);color:var(--muted)}
+#untrust-device:hover:not(:disabled){color:var(--ink);border-color:var(--muted)}
+#untrust-device:disabled{opacity:.55;cursor:not-allowed}
+:root[data-effective-theme="dark"] #untrust-device{background:var(--bg-surface);border-color:var(--border-subtle);color:var(--text-secondary)}
+@media (max-width:900px){#untrust-device{font-size:11px;min-height:30px;padding:3px 10px}}

@@ -1,0 +1,53 @@
+/* Navigation: sidebar icons and motion on desktop, bottom tab bar and More sheet on phones. */
+:root{--on-green:#fff}
+:root[data-effective-theme="dark"]{--on-green:#08140f}
+.nav-icon{display:inline-grid;place-items:center;width:22px;height:22px;flex:0 0 auto}
+.nav-icon svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#workspace .nav-link{display:flex;align-items:center;gap:12px;min-height:44px;transition:background .15s,color .15s,transform .15s}
+#workspace .nav-link:hover{transform:translateX(3px)}
+#workspace .nav-link.active{background:var(--green);color:var(--on-green);box-shadow:0 8px 20px -12px var(--green)}
+#workspace .nav-link.active .nav-icon{color:inherit}
+.tabbar,.sheet,.sheet-backdrop{display:none}
+.sheet-grip{width:44px;height:5px;border-radius:5px;background:var(--line);margin:0 auto 12px}
+.sheet-label{margin:14px 4px 8px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.sheet-link{display:flex;align-items:center;gap:14px;min-height:52px;padding:0 12px;border-radius:14px;font-weight:600;color:var(--ink)}
+.sheet-link:hover,.sheet-link[aria-current="page"]{background:var(--lime)}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:14px;background:var(--bg);border:1px solid var(--line)}
+.seg button{min-height:42px;border:0;border-radius:10px;background:none;color:var(--ink);font-weight:600}
+.seg button[aria-pressed="true"]{background:var(--green);color:var(--on-green)}
+@keyframes sheet-up{from{transform:translateY(28px);opacity:0}}
+@media (max-width:900px){
+  #workspace .navigation{display:none}
+  #workspace{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))}
+  .tabbar{display:flex;position:fixed;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:40;gap:2px;padding:6px;background:var(--paper);border:1px solid var(--line);border-radius:22px;box-shadow:0 16px 40px -14px rgba(0,0,0,.45)}
+  .tab{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 2px;border:0;border-radius:16px;background:none;color:var(--muted);font-size:11px;font-weight:600;transition:background .15s,transform .1s}
+  .tab .nav-icon svg{width:22px;height:22px}
+  .tab:active{transform:scale(.94)}
+  .tab[aria-current="page"]{background:var(--green);color:var(--on-green)}
+  .sheet-backdrop.open{display:block;position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.5)}
+  .sheet.open{display:block;position:fixed;left:0;right:0;bottom:0;z-index:51;padding:12px 18px calc(22px + env(safe-area-inset-bottom,0px));background:var(--paper);color:var(--ink);border-radius:24px 24px 0 0;animation:sheet-up .22s ease-out;outline:0}
+}
+@media (prefers-reduced-motion:reduce){#workspace .nav-link,.tab{transition:none}#workspace .nav-link:hover,.tab:active{transform:none}.sheet.open{animation:none}}
+/* An older mobile rule hides every #workspace .nav-icon, so restore them in the new bars. */
+#workspace .tabbar .nav-icon,#workspace .sheet .nav-icon{display:inline-grid}
+
+/* Sidebar footer: the nav scrolls, the profile stays pinned with a clear gap above it. */
+@media (min-width:901px){
+  #workspace .sidebar{overflow:hidden;gap:8px}
+  #workspace .sidebar>div:first-child{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding-right:2px}
+  #workspace .sidebar-bottom{flex:none;padding-top:10px;border-top:1px solid var(--line)}
+  #workspace .sidebar-tip{display:none}
+  #workspace .profile{border-top:0;padding:10px;border-radius:14px;cursor:pointer;transition:background .15s}
+  #workspace .profile:hover{background:var(--lime)}
+  :root[data-effective-theme="dark"] #workspace .sidebar-bottom{border-top-color:var(--border-subtle)}
+  :root[data-effective-theme="dark"] #workspace .profile:hover{background:var(--bg-surface-subtle)}
+}
+.profile-chevron{display:block;width:8px;height:8px;font-size:0;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg) translate(-2px,-2px);opacity:.6;margin-right:4px}
+/* Short screens (small laptops): tighten the sidebar so every link fits above the profile. */
+@media (min-width:901px) and (max-height:780px){
+  #workspace .sidebar{padding-top:18px;padding-bottom:12px}
+  #workspace .sidebar .brand{margin-bottom:18px}
+  #workspace .nav-link{min-height:38px;padding-top:6px;padding-bottom:6px}
+  #workspace .nav-label,#workspace .workspace-label{margin-top:12px;margin-bottom:4px}
+  #workspace .company-card{margin-bottom:8px}
+}

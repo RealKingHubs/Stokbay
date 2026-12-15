@@ -1,0 +1,55 @@
+/* Toasts, confirmation dialogs and the activity feed. Light and dark follow the shared tokens. */
+:root{--ui-ok:#1f7a52;--ui-bad:#b42318;--ui-warn:#b45309;--ui-info:#0f5b43}
+:root[data-effective-theme="dark"]{--ui-ok:#6fd3a8;--ui-bad:#ff9b8f;--ui-warn:#f0b45a;--ui-info:#6fd3a8}
+.sb-ic{display:grid;place-items:center;flex:0 0 auto;width:34px;height:34px;border-radius:50%;background:var(--lime);color:var(--tone,var(--ui-info))}
+.sb-ic svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+/* Toasts */
+#toast{display:none!important}
+.sb-toasts{position:fixed;right:20px;bottom:20px;z-index:200;display:grid;gap:10px;width:min(380px,calc(100vw - 32px));pointer-events:none}
+.sb-toast{--tone:var(--ui-ok);pointer-events:auto;display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:12px 12px 12px 14px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-left:4px solid var(--tone);border-radius:14px;box-shadow:0 18px 40px -18px rgba(0,0,0,.4);animation:sb-toast-in .22s ease-out}
+.sb-toast-error{--tone:var(--ui-bad)}.sb-toast-warning{--tone:var(--ui-warn)}.sb-toast-info{--tone:var(--ui-info)}
+.sb-toast p{margin:0;font-size:14px;line-height:1.45}
+.sb-toast-close{border:0;background:none;color:var(--muted);font-size:22px;line-height:1;width:32px;height:32px;border-radius:50%;cursor:pointer}
+.sb-toast-close:hover{background:var(--lime)}
+.sb-toast.is-leaving{opacity:0;transform:translateX(16px);transition:opacity .2s,transform .2s}
+:root[data-effective-theme="dark"] .sb-toast{background:var(--bg-surface);color:var(--text-primary);border-color:var(--border-subtle);border-left-color:var(--tone)}
+:root[data-effective-theme="dark"] .sb-toast-close{color:var(--text-secondary)}
+@keyframes sb-toast-in{from{opacity:0;transform:translateY(12px)}}
+/* Confirmation dialogs */
+dialog.sb-confirm{--tone:var(--ui-info);width:min(440px,calc(100vw - 32px));padding:28px;border:1px solid var(--line);border-radius:22px;background:var(--paper);color:var(--ink);animation:sb-toast-in .2s ease-out}
+dialog.sb-confirm::backdrop{background:rgba(14,21,18,.55)}
+.sb-confirm-danger,.sb-confirm-warning{--tone:var(--ui-warn)}
+.sb-confirm .sb-ic{width:44px;height:44px;margin-bottom:14px}
+.sb-confirm .sb-ic svg{width:22px;height:22px}
+dialog.sb-confirm h2{margin:0 0 8px;font-size:24px;line-height:1.2}
+.sb-confirm-message{margin:0;color:var(--muted);line-height:1.55}
+.sb-points{list-style:none;margin:16px 0 0;padding:14px 16px;display:grid;gap:10px;border-radius:14px;background:var(--lime);font-size:14px;line-height:1.45}
+.sb-points li{position:relative;padding-left:22px}
+.sb-points li::before{content:"";position:absolute;left:2px;top:.55em;width:7px;height:7px;border-radius:50%;background:var(--tone)}
+.sb-confirm-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:22px}
+.sb-confirm-actions .button{min-height:46px;padding-inline:22px}
+:root[data-effective-theme="dark"] dialog.sb-confirm{background:var(--bg-surface);color:var(--text-primary);border-color:var(--border-subtle)}
+:root[data-effective-theme="dark"] .sb-confirm-message{color:var(--text-secondary)}
+:root[data-effective-theme="dark"] .sb-points{background:var(--bg-surface-subtle)}
+#confirm-dialog{width:min(440px,calc(100vw - 32px))}
+/* Activity feed (replaces the old table on Overview) */
+.log-feed{list-style:none;margin:0;padding:0}
+.log-item{display:grid;grid-template-columns:40px 1fr auto;gap:14px;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line);transition:background .15s}
+.log-item:last-child{border-bottom:0}
+.log-item:hover{background:var(--lime)}
+.log-ic{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;font-weight:700;background:var(--lime);color:var(--ui-ok)}
+.log-item.is-out .log-ic{color:var(--ui-warn)}
+.log-main{min-width:0;display:grid;gap:2px}
+.log-main strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.log-meta{font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.log-side{display:grid;justify-items:end;gap:2px;font-variant-numeric:tabular-nums}
+.log-delta{font-weight:700;font-size:15px;color:var(--ui-ok)}
+.log-item.is-out .log-delta{color:var(--ui-warn)}
+.log-side small{font-size:12px;color:var(--muted)}
+:root[data-effective-theme="dark"] .log-item{border-bottom-color:var(--border-subtle)}
+:root[data-effective-theme="dark"] .log-item:hover{background:var(--bg-surface-subtle)}
+:root[data-effective-theme="dark"] .log-ic{background:var(--bg-surface-subtle)}
+:root[data-effective-theme="dark"] :is(.log-meta,.log-side small){color:var(--text-secondary)}
+@media (max-width:900px){.sb-toasts{left:16px;right:16px;bottom:calc(96px + env(safe-area-inset-bottom,0px));width:auto}}
+@media (max-width:480px){.sb-confirm-actions{flex-direction:column-reverse}.sb-confirm-actions .button{width:100%}}
+@media (prefers-reduced-motion:reduce){.sb-toast,dialog.sb-confirm{animation:none}}

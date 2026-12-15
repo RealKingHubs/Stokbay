@@ -19,7 +19,7 @@ const canManageBilling = () => device.online && state.session?.user.account_role
 const canReport = () => ['owner','manager'].includes(state.session?.user.role);
 let reportGeneration = 0, reportData = null, reportBusy = '', businessToDelete = null;
 let toastTimer, lastQueueMarkup, publicPricingOptions = [], publicPricingPeriod = 'monthly';
-function notify(message) { const node = $('#toast'); node.textContent = message; node.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { node.hidden = true; }, 4500); }
+function notify(message) { if (window.StocbayUI) { window.StocbayUI.toast(message); return; } const node = $('#toast'); node.textContent = message; node.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { node.hidden = true; }, 4500); }
 function formError(form, message = '') { const el = $('.form-error', form); if (el) { el.textContent = message; el.hidden = !message; } }
 function addPasswordVisibilityToggles(){
   $$('input[type="password"]').forEach((input,index)=>{
@@ -423,12 +423,12 @@ $('#landing').addEventListener('click',event=>{const button=event.target.closest
 $('#auth-form').addEventListener('submit', async event => { event.preventDefault(); const form = event.currentTarget; if (!form.reportValidity()) return; const register = $('.auth-tab.active').dataset.auth === 'register'; const body = {email:form.elements.email.value.trim(),password:form.elements.password.value}; if (register) { body.company = form.elements.company.value.trim(); body.name = form.elements.name.value.trim(); if (!body.company || !body.name) return formError(form,'Please complete all required fields.'); } const button = $('button[type=submit]',form); formError(form); setBusy(button,true); try { const session = await api(register ? '/api/register' : '/api/login',{method:'POST',body}); const confirmed = await onlineSession(); if (!accountOf(session) || accountOf(confirmed) !== accountOf(session) || confirmed.csrf_token !== session.csrf_token) throw stale(); form.reset(); signal('account'); await showWorkspace(confirmed,true); } catch (error) { formError(form,error.message); } finally { setBusy(button,false); } });
 $('#logout').addEventListener('click', async () => {
   if (!device.online) {
-    if (!window.confirm('Lock this workspace on this browser and clear its saved product list? The server can’t sign you out while offline. Reconnect and sign out before sharing this browser. Unsent transactions and drafts will stay on this device.')) return;
+    if (!await StocbayUI.confirm({ title: 'Lock this workspace?', message: 'You are offline, so the server cannot sign you out. Locking clears the saved product list from this browser.', points: ['Unsent sales and drafts stay on this device.', 'Reconnect and sign out before you share this browser.'], confirmLabel: 'Lock workspace', tone: 'warning' })) return;
     await lockWorkspace(context(),'Offline access was locked. To sign out on the server, reconnect, sign in, then select Sign out. Drafts and unsent transactions were retained.');
     signal('account');
     return;
   }
-  if (!window.confirm('Sign out and remove offline access and the saved product list from this browser? Unsent transactions and any draft stay here and can only be opened after signing back in as the same user and company. Do not use a shared browser profile for sensitive sales.')) return;
+  if (!await StocbayUI.confirm({ title: 'Sign out of Stocbay?', message: 'This removes offline access and the saved product list from this browser.', points: ['Unsent transactions and any draft stay here.', 'You can open them again by signing in as the same user and company.', 'Avoid shared browser profiles for sensitive sales.'], confirmLabel: 'Sign out', tone: 'warning' })) return;
   const button = $('#logout'); const ctx = context(); button.disabled = true;
   try {
     await api('/api/logout',{method:'POST'}); requireCurrent(ctx);
@@ -529,7 +529,7 @@ function renderOverview() {
   }
   if (state.errors.movements) $('#activity').innerHTML = failed('movements');
   else if (!state.movements.length) $('#activity').innerHTML = '<div class="empty"><strong>No activity yet.</strong>Stock changes and sales will appear here.</div>';
-  else $('#activity').innerHTML = `<div class="table-wrap" role="region" aria-label="Recent activity table" tabindex="0"><table><thead><tr><th>Product</th><th>Reason</th><th class="numeric">Change</th><th class="numeric">After</th><th>Date</th></tr></thead><tbody>${state.movements.slice(0,8).map(m => `<tr><td><span class="product-name">${esc(m.name)}</span><span class="subline">${esc(m.sku)}</span></td><td>${esc(m.reason)}</td><td class="numeric">${m.delta > 0 ? '+' : ''}${number(m.delta)}</td><td class="numeric">${number(m.quantity_after)}</td><td>${esc(compactDate(m.created_at))}</td></tr>`).join('')}</tbody></table></div>`;
+  else $('#activity').innerHTML = `<ul class="log-feed" aria-label="Recent activity">${state.movements.slice(0,8).map(m => { const up = m.delta >= 0; return `<li class="log-item ${up ? 'is-in' : 'is-out'}"><span class="log-ic" aria-hidden="true">${up ? '&#8593;' : '&#8595;'}</span><div class="log-main"><strong>${esc(m.name)}</strong><span class="log-meta">${esc(m.reason)} &middot; ${esc(compactDate(m.created_at))}${m.sku ? ` &middot; ${esc(m.sku)}` : ''}</span></div><div class="log-side"><span class="log-delta">${m.delta > 0 ? '+' : ''}${number(m.delta)}</span><small>Now ${number(m.quantity_after)}</small></div></li>`; }).join('')}</ul>`;
 }
 function renderProducts() {
   $('#product-count').textContent = number(state.products.length);
@@ -769,6 +769,10 @@ function renderSync() {
   else detail.push('Offline access off.');
   $('#sync-detail').textContent = detail.filter(Boolean).join(' ');
   $('#trust-device').hidden = !device.online || !device.storage || device.trusted;
+  const untrust = $('#untrust-device');
+  untrust.hidden = !device.storage || !device.trusted;
+  untrust.disabled = !device.online;
+  untrust.title = device.online ? '' : 'Reconnect to turn off offline access.';
   $('#new-sale').disabled = !device.storage || (!device.online && !device.trusted);
   renderReportControls();
   const queueProductName = (id, token, snapshot) => {
@@ -1350,7 +1354,7 @@ function checkConnection({reload = false} = {}) {
 }
 $('#sync-now').addEventListener('click', () => { device.retryAt = 0; void checkConnection({reload:true}); });
 $('#trust-device').addEventListener('click', async () => {
-  if (!device.online || !device.storage || !window.confirm('Enable offline access only in a private browser profile. This browser can show a saved product list and allow sales and permitted restocks without signing in again while offline. Anyone who can open this browser profile could see those details. Browser storage may be cleared or lost. Continue?')) return;
+  if (!device.online || !device.storage || !(await StocbayUI.confirm({ title: 'Turn on offline access?', message: 'Only do this in a private browser profile.', points: ['This browser can show a saved product list.', 'Sales and permitted restocks work without signing in again.', 'Anyone who can open this profile could see those details.', 'Browser storage may be cleared or lost.'], confirmLabel: 'Turn on', tone: 'info' }))) return;
   const ctx = context(); const button = $('#trust-device'); button.disabled = true;
   try {
     const session = await verified(ctx);
@@ -1367,6 +1371,27 @@ $('#trust-device').addEventListener('click', async () => {
     if (current(ctx)) notify(error.message || 'Could not enable offline access.');
   } finally { button.disabled = false; }
 });
+$('#untrust-device').addEventListener('click', async () => {
+  if (!device.online) { StocbayUI.toast('Reconnect to turn off offline access.', 'warning'); return; }
+  const waiting = device.queue.length;
+  const points = ['Sales and restocks will need a connection again.', 'You stay signed in while you are online.'];
+  if (waiting) points.unshift(`${waiting} unsent ${waiting === 1 ? 'transaction stays' : 'transactions stay'} saved and will sync when you are online.`);
+  const confirmed = await StocbayUI.confirm({ title: 'Turn off offline access?', message: 'This browser will stop keeping a saved product list.', points, confirmLabel: 'Turn off', tone: 'warning' });
+  if (!confirmed) return;
+  const ctx = context(); const button = $('#untrust-device'); button.disabled = true;
+  try {
+    await verified(ctx); // proves we are really online and still signed in
+    await db.forget(ctx.account); // clears the saved product list only, so queued sales are kept
+    if (!current(ctx)) return;
+    device.trusted = false; device.snapshot = null;
+    try { localStorage.setItem('stockroom-offline-disabled', '1'); } catch { /* the saved hint is already cleared */ }
+    signal('offline-off');
+    renderAll();
+    notify('Offline access is off. This browser no longer keeps a saved product list.');
+  } catch (error) {
+    if (current(ctx)) notify(error.transport ? 'Could not turn off offline access. Check your connection and try again.' : (error.message || 'Could not turn off offline access.'));
+  } finally { button.disabled = !device.online; }
+});
 const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('stockroom-device') : null;
 function signal(kind) {
   if (channel) channel.postMessage(kind);
@@ -1375,6 +1400,7 @@ function signal(kind) {
 function onSignal(kind) {
   if (kind === 'catalog-invalid' && state.session) { device.uncertain = state.products.map(p => String(p.id)); renderAll(); if (device.online) void refresh(['products']); }
   if (kind === 'queue' && state.session && device.storage) void updateQueue(context()).catch(() => {});
+  if (kind === 'offline-off' && state.session) { device.trusted = false; device.snapshot = null; renderAll(); }
   if (kind === 'account' && state.session) showAuth('The workspace or offline access changed in another tab. Sign in online to continue.');
 }
 if (channel) channel.addEventListener('message',event => onSignal(event.data));

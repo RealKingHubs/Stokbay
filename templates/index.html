@@ -3,287 +3,102 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Stocbay keeps your inventory, sales and stock changes in one clear workspace.">
 
-  <meta name="theme-color" content="#f6f7f4"><title>Stocbay — inventory</title>
+  <meta name="theme-color" content="#f6f7f4"><title>Stocbay | Inventory and sales for small business</title>
   <script>(()=>{try{const m=localStorage.getItem('stockroom-theme-mode');const mode=['light','dark','system'].includes(m)?m:'system';const dark=mode==='dark'||(mode==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.themeMode=mode;document.documentElement.dataset.effectiveTheme=dark?'dark':'light';document.querySelector('meta[name=theme-color]').content=dark?'#101820':'#f6f7f9';}catch{document.documentElement.dataset.themeMode='system';document.documentElement.dataset.effectiveTheme=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}})();</script>
-  <link rel="stylesheet" href="/styles.css"><script defer src="/offline.js"></script><script defer src="/app.js"></script>
+  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/landing/landing.css"><link rel="stylesheet" href="/app-theme.css"><link rel="stylesheet" href="/nav.css"><link rel="stylesheet" href="/invoices.css"><link rel="stylesheet" href="/ui.css"><link rel="stylesheet" href="/borders.css"><script defer src="/offline.js"></script><script defer src="/landing/landing-data.js"></script><script defer src="/landing/landing.js"></script><script defer src="/ui.js"></script><script defer src="/app.js"></script><script defer src="/nav.js"></script>
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 <div id="loading" class="initial-loading" role="status">Opening Stocbay…</div>
-<main id="landing" class="landing-shell" hidden>
-
-  <!-- NAV -->
-  <header class="landing-nav" id="landing-nav">
-    <a href="/" class="brand" aria-label="Stocbay home">
-      <span class="brand-mark" aria-hidden="true">&#9638;</span>
-      <span>Stocbay<span class="brand-dot">.</span></span>
-    </a>
-    <nav class="landing-nav-links" aria-label="Landing page">
-      <a href="#landing-workflow">How it works</a>
-      <a href="#landing-pricing">Pricing</a>
-    </nav>
-    <button class="landing-nav-signin" type="button" data-entry-auth="login">Sign in</button>
-  </header>
-
-  <!-- HERO -->
-  <section class="landing-hero" aria-labelledby="landing-title">
-    <div class="landing-hero-bg" aria-hidden="true">
-      <div class="lhbg-orb lhbg-orb-1"></div>
-      <div class="lhbg-orb lhbg-orb-2"></div>
-      <div class="lhbg-orb lhbg-orb-3"></div>
-      <div class="lhbg-grid"></div>
-    </div>
-    <div class="landing-hero-inner">
-      <div class="landing-copy lh-animate">
-        <p class="landing-kicker"><span class="lk-dot" aria-hidden="true"></span>Inventory &amp; sales, in one place</p>
-        <h1 id="landing-title">Know what you have.<br><em>See what moves.</em></h1>
-        <p class="landing-sub">Products, sales and stock changes in a single workspace. Keep working when the connection drops &#8212; everything syncs when it returns.</p>
-        <div class="landing-actions">
-          <button type="button" class="landing-cta-primary" data-entry-auth="register">
-            Start free trial
-            <svg aria-hidden="true" viewBox="0 0 16 16" fill="none"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
-          <button type="button" class="landing-cta-ghost" data-entry-auth="login">Sign in</button>
-        </div>
-        <p class="landing-footnote">
-          <span class="lf-check" aria-hidden="true">&#10003;</span> 3-month Standard trial &nbsp;&middot;&nbsp; No card needed
-        </p>
-      </div>
-
-      <div class="landing-preview lh-animate lh-animate-delay" aria-hidden="true">
-        <div class="lp-card">
-          <div class="lp-card-head">
-            <span class="lp-brand-chip"><i>&#9638;</i> Stocbay</span>
-            <span class="lp-live-dot"><span></span>Live</span>
-          </div>
-          <div class="lp-stats">
-            <div class="lp-stat"><span>Products</span><strong>24</strong></div>
-            <div class="lp-stat"><span>Low stock</span><strong class="lp-warn">3</strong></div>
-            <div class="lp-stat"><span>Sales today</span><strong>&#8358;48,500</strong></div>
-          </div>
-          <div class="lp-table" role="table" aria-label="Sample product list">
-            <div class="lp-thead" role="row">
-              <span role="columnheader">Product</span>
-              <span role="columnheader">In stock</span>
-            </div>
-            <div class="lp-row" role="row">
-              <span class="lp-icon lp-icon-a" role="cell">A</span>
-              <span role="cell"><strong>Audio adapter</strong><small>Electronics</small></span>
-              <b role="cell">12</b>
-            </div>
-            <div class="lp-row" role="row">
-              <span class="lp-icon lp-icon-b" role="cell">B</span>
-              <span role="cell"><strong>Wireless earbuds</strong><small>Audio</small></span>
-              <b role="cell">6</b>
-            </div>
-            <div class="lp-row lp-row-warn" role="row">
-              <span class="lp-icon lp-icon-c" role="cell">C</span>
-              <span role="cell"><strong>Phone stand</strong><small>Accessories</small></span>
-              <b role="cell">3</b>
-            </div>
-          </div>
-          <div class="lp-ticker" aria-hidden="true">
-            <span class="lp-ticker-dot"></span>
-            <span class="lp-ticker-text" id="lp-ticker">Sale recorded &#8212; Wireless earbuds &times; 2</span>
-          </div>
-        </div>
-        <div class="lp-badge lp-badge-1" aria-hidden="true"><span>&#10003;</span> Stock updated</div>
-        <div class="lp-badge lp-badge-2" aria-hidden="true"><span>&#8635;</span> Synced</div>
-      </div>
-    </div>
-  </section>
-
-  <!-- TICKER STRIP -->
-  <div class="landing-ticker-strip" aria-hidden="true">
-    <div class="landing-ticker-track">
-      <span>Products &amp; stock</span><span>&#10022;</span>
-      <span>Sales history</span><span>&#10022;</span>
-      <span>Offline sync</span><span>&#10022;</span>
-      <span>Team access</span><span>&#10022;</span>
-      <span>Reports</span><span>&#10022;</span>
-      <span>CSV export</span><span>&#10022;</span>
-      <span>Multi-business</span><span>&#10022;</span>
-      <span>Cost tracking</span><span>&#10022;</span>
-      <span>Products &amp; stock</span><span>&#10022;</span>
-      <span>Sales history</span><span>&#10022;</span>
-      <span>Offline sync</span><span>&#10022;</span>
-      <span>Team access</span><span>&#10022;</span>
-      <span>Reports</span><span>&#10022;</span>
-      <span>CSV export</span><span>&#10022;</span>
-      <span>Multi-business</span><span>&#10022;</span>
-      <span>Cost tracking</span><span>&#10022;</span>
-    </div>
-  </div>
-
-  <!-- HOW IT WORKS -->
-  <section id="landing-workflow" class="landing-workflow" aria-labelledby="landing-workflow-title">
-    <div class="landing-section-label">How it works</div>
-    <h2 id="landing-workflow-title">Everything in one clear place</h2>
-    <p class="landing-section-sub">Three steps from product setup to full visibility.</p>
-    <div class="landing-steps">
-      <article class="landing-step ls-reveal">
-        <div class="landing-step-num">01</div>
-        <i class="landing-step-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24"><path d="M5 5.5h14v13H5zM8 9h8M8 12h8M8 15h5"/></svg>
-        </i>
-        <h3>Build your catalog</h3>
-        <p>Add products one by one or import from a spreadsheet. Set prices, categories and opening stock.</p>
-      </article>
-      <article class="landing-step ls-reveal">
-        <div class="landing-step-num">02</div>
-        <i class="landing-step-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24"><path d="M6 4.5h12v15H6zM9 8h6M9 11.5h6M9 15h3M15.5 15.5l1.4 1.4 2.7-3"/></svg>
-        </i>
-        <h3>Record every sale</h3>
-        <p>Log quantity, discounts and the final price paid. Sales deduct stock automatically.</p>
-      </article>
-      <article class="landing-step ls-reveal">
-        <div class="landing-step-num">03</div>
-        <i class="landing-step-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24"><path d="M4.5 7 12 3.5 19.5 7 12 10.5 4.5 7Zm0 0v9.5l7.5 4 7.5-4V7M12 10.5V20.5M8 5.2l7.5 3.6"/></svg>
-        </i>
-        <h3>Track stock changes</h3>
-        <p>See current quantities and the full movement history behind every change.</p>
-      </article>
-    </div>
-  </section>
-
-  <!-- PRICING -->
-  <section id="landing-pricing" class="landing-pricing" aria-labelledby="landing-pricing-title">
-    <div class="landing-section-label">Pricing</div>
-    <h2 id="landing-pricing-title">Plans for every business</h2>
-    <p class="landing-section-sub">Start free for three months. Pick a plan when you are ready.</p>
-
-    <div class="landing-price-switch" id="public-billing-switch" role="group" aria-label="Pricing period" hidden>
-      <button type="button" class="active" data-public-period="monthly" aria-pressed="true">Monthly</button>
-      <button type="button" data-public-period="annually" aria-pressed="false">Annually</button>
-    </div>
-
-    <div class="landing-plan-grid">
-      <article class="landing-plan-card ls-reveal">
-        <div class="lpc-tier">Basic</div>
-        <h3>One business</h3>
-        <p>A single company workspace &#8212; products, sales and reports.</p>
-        <div class="lpc-price"><strong data-public-price="basic">&#8212;</strong><span data-public-unit hidden>/ month</span></div>
-        <ul>
-          <li>Products and stock tracking</li>
-          <li>Sales and reports</li>
-          <li>Team access</li>
-        </ul>
-        <button type="button" class="lpc-btn" data-entry-auth="register">Create a workspace</button>
-      </article>
-
-      <article class="landing-plan-card lpc-featured ls-reveal">
-        <div class="lpc-featured-ribbon" aria-hidden="true">Most popular</div>
-        <div class="lpc-tier">Standard <span class="lpc-trial-tag">3-month trial</span></div>
-        <h3>Growing business</h3>
-        <p>Two to five workspaces under one account &#8212; perfect for multi-location owners.</p>
-        <div class="lpc-price"><strong data-public-price="standard">&#8212;</strong><span data-public-unit hidden>/ month</span></div>
-        <ul>
-          <li>Up to five business workspaces</li>
-          <li>Switch between businesses instantly</li>
-          <li>Independent teams and reports</li>
-        </ul>
-        <button type="button" class="lpc-btn lpc-btn-primary" data-entry-auth="register">Start free trial</button>
-        <p class="lpc-note">No card needed to get started.</p>
-      </article>
-
-      <article class="landing-plan-card ls-reveal">
-        <div class="lpc-tier">Premium</div>
-        <h3>Multiple businesses</h3>
-        <p>Unlimited workspaces for owners managing a larger portfolio.</p>
-        <div class="lpc-price"><strong data-public-price="premium">&#8212;</strong><span data-public-unit hidden>/ month</span></div>
-        <ul>
-          <li>Unlimited business workspaces</li>
-          <li>Switch between businesses instantly</li>
-          <li>Independent teams and reports</li>
-        </ul>
-        <button type="button" class="lpc-btn" data-entry-auth="register">Create a workspace</button>
-      </article>
-    </div>
-
-    <p id="public-pricing-note" class="landing-pricing-note" role="status">All new accounts begin with a three-month Standard trial.</p>
-  </section>
-
-  <!-- OFFLINE CALLOUT -->
-  <aside class="landing-offline ls-reveal">
-    <span class="landing-offline-icon" aria-hidden="true">&#8635;</span>
-    <div>
-      <strong>Works through a weak connection.</strong>
-      <p>Sales and stock changes are saved on this device and sync automatically when you reconnect.</p>
-    </div>
-  </aside>
-
-  <!-- FOOTER -->
-  <footer class="landing-footer">
-    <div class="landing-footer-inner">
-      <div class="landing-footer-col landing-footer-brand">
-        <a href="/" class="brand" aria-label="Stocbay home">
-          <span class="brand-mark" aria-hidden="true">&#9638;</span>
-          <span>Stocbay<span class="brand-dot">.</span></span>
-        </a>
-        <p>Inventory and sales for everyday business.</p>
-      </div>
-      <nav class="landing-footer-col" aria-label="Product links">
-        <strong>Explore</strong>
+<main id="landing" class="sb-landing" hidden>
+  <header class="sb-nav" id="sb-nav">
+    <div class="sb-wrap sb-nav-row">
+      <a href="/" class="sb-brand" aria-label="Stocbay home">Stocbay<b>.</b></a>
+      <button type="button" class="sb-menu" id="sb-menu-toggle" aria-expanded="false" aria-controls="sb-links">Menu</button>
+      <nav class="sb-links" id="sb-links" aria-label="Main">
         <a href="#landing-workflow">How it works</a>
         <a href="#landing-pricing">Pricing</a>
+        <a href="#sb-faq">Questions</a>
+        <button type="button" class="sb-theme" id="sb-theme" aria-label="Colour theme">Theme</button>
+        <button type="button" class="sb-btn sb-btn-ghost" data-entry-auth="login">Sign in</button>
       </nav>
-      <div class="landing-footer-col">
-        <strong>Account</strong>
-        <button type="button" data-entry-auth="login">Sign in</button>
-        <button type="button" data-entry-auth="register">Create a workspace</button>
+    </div>
+  </header>
+
+  <section class="sb-hero" aria-labelledby="landing-title">
+    <div class="sb-wrap sb-hero-grid">
+      <div data-reveal>
+        <p class="sb-eyebrow">Inventory and sales for small business</p>
+        <h1 id="landing-title">Know what you have. <em>See what sells.</em></h1>
+        <p class="sb-lede">Stocbay keeps your products, sales and stock in one simple place. It keeps working when the network does not.</p>
+        <div class="sb-actions">
+          <button type="button" class="sb-btn sb-btn-primary" data-entry-auth="register">Start free trial</button>
+          <button type="button" class="sb-btn sb-btn-ghost" data-entry-auth="login">Sign in</button>
+        </div>
+        <p class="sb-small">Three months free. No card needed.</p>
+      </div>
+      <div class="sb-device" aria-hidden="true" data-reveal>
+        <div class="sb-device-top"><span>Sales today</span><span>Live</span></div>
+        <p class="sb-device-sales">&#8358;48,500</p>
+        <div class="sb-row"><span>Wireless earbuds<small>Audio</small></span><b>6 left</b></div>
+        <div class="sb-row"><span>Phone stand<small>Accessories</small></span><b class="sb-low">3 left</b></div>
+        <p class="sb-toast">Sale saved. Stock updated.</p>
       </div>
     </div>
-    <div class="landing-footer-bottom">
-      <span>&copy; Stocbay</span>
-      <span>Inventory &amp; sales for everyday business.</span>
+  </section>
+
+  <section id="landing-workflow" class="sb-section" aria-labelledby="sb-steps-title">
+    <div class="sb-wrap">
+      <div class="sb-head" data-reveal><p class="sb-eyebrow">How it works</p><h2 id="sb-steps-title">Set up in an afternoon</h2><p>Three simple steps from empty shelf to clear picture.</p></div>
+      <ol class="sb-steps" id="sb-steps" data-reveal></ol>
+    </div>
+  </section>
+
+  <section class="sb-section sb-band" aria-labelledby="sb-features-title">
+    <div class="sb-wrap">
+      <div class="sb-head" data-reveal><p class="sb-eyebrow">Built for real shops</p><h2 id="sb-features-title">Made for how you actually trade</h2></div>
+      <div class="sb-features" id="sb-features" data-reveal></div>
+    </div>
+  </section>
+
+  <section id="landing-pricing" class="sb-section" aria-labelledby="landing-pricing-title">
+    <div class="sb-wrap">
+      <div class="sb-head" data-reveal><p class="sb-eyebrow">Pricing</p><h2 id="landing-pricing-title">Pick a plan when you are ready</h2><p>Start free for three months. Change or cancel any time.</p></div>
+      <div class="sb-switch" id="public-billing-switch" role="group" aria-label="Pricing period" hidden>
+        <button type="button" class="active" data-public-period="monthly" aria-pressed="true">Monthly</button>
+        <button type="button" data-public-period="annually" aria-pressed="false">Annually</button>
+      </div>
+      <div class="sb-plans" id="sb-plans" data-reveal></div>
+      <p id="public-pricing-note" role="status">All new accounts begin with a three-month Standard trial.</p>
+    </div>
+  </section>
+
+  <section id="sb-faq" class="sb-section" aria-labelledby="sb-faq-title">
+    <div class="sb-wrap">
+      <div class="sb-head" data-reveal><p class="sb-eyebrow">Questions</p><h2 id="sb-faq-title">Good to know</h2></div>
+      <div class="sb-faqs" id="sb-faqs" data-reveal></div>
+    </div>
+  </section>
+
+  <section class="sb-section">
+    <div class="sb-wrap">
+      <div class="sb-cta" data-reveal>
+        <h2>Give your stock a proper home</h2>
+        <p>Open a workspace in minutes and try everything free.</p>
+        <button type="button" class="sb-btn sb-btn-primary" data-entry-auth="register">Create a workspace</button>
+      </div>
+    </div>
+  </section>
+
+  <footer class="sb-footer">
+    <div class="sb-wrap sb-footer-row">
+      <span>&copy; Stocbay. Inventory and sales for everyday business.</span>
+      <nav aria-label="Footer"><a href="#landing-pricing">Pricing</a><button type="button" data-entry-auth="login">Sign in</button></nav>
     </div>
   </footer>
-
-  <!-- LANDING PAGE ANIMATIONS -->
-  <script>
-  (function(){
-    var revealObs = new IntersectionObserver(function(entries){
-      entries.forEach(function(e){
-        if(e.isIntersecting){ e.target.classList.add('ls-visible'); revealObs.unobserve(e.target); }
-      });
-    },{threshold:0.12});
-    document.querySelectorAll('.ls-reveal').forEach(function(el){ revealObs.observe(el); });
-
-    var nav = document.getElementById('landing-nav');
-    if(nav){
-      window.addEventListener('scroll',function(){
-        nav.classList.toggle('landing-nav-stuck', window.scrollY > 20);
-      },{passive:true});
-    }
-
-    var tickerEl = document.getElementById('lp-ticker');
-    if(tickerEl){
-      var msgs = [
-        'Sale recorded \u2014 Wireless earbuds \u00d7 2',
-        'Stock adjusted \u2014 Phone stand +10',
-        'Sale recorded \u2014 Audio adapter \u00d7 1',
-        'Low stock alert \u2014 Phone stand (3 left)',
-        'Sale recorded \u2014 Wireless earbuds \u00d7 1',
-      ];
-      var ti = 0;
-      setInterval(function(){
-        ti = (ti+1) % msgs.length;
-        tickerEl.style.opacity='0';
-        tickerEl.style.transform='translateY(6px)';
-        setTimeout(function(){
-          tickerEl.textContent = msgs[ti];
-          tickerEl.style.opacity='1';
-          tickerEl.style.transform='translateY(0)';
-        },320);
-      },2800);
-    }
-  })();
-  </script>
-
 </main>
+
 <section id="auth" class="auth-shell" hidden>
   <div class="auth-story">
     <!-- animated background -->
@@ -300,7 +115,7 @@
 
     <div class="story-content">
       <h1>Your stock,<br>always clear.</h1>
-      <p>Everything your business needs — products, sales, stock and team — in one workspace.</p>
+      <p>Everything your business needs, from products and sales to stock and team, in one workspace.</p>
 
       <div class="auth-features" aria-hidden="true">
         <div class="auth-feature">
@@ -356,7 +171,7 @@
 </section>
 <div id="workspace" class="app-shell" hidden>
   <aside class="sidebar"><div><a href="#overview" class="brand"><span class="brand-mark">▦</span><span>Stocbay<span class="brand-dot">.</span></span></a><div class="workspace-label">BUSINESS</div><div class="company-card"><span class="company-icon" id="company-initial">S</span><span class="company-text" id="company-text"><strong id="company-name"></strong><small id="company-kind">Business workspace</small></span><select id="workspace-switcher" aria-label="Switch business" hidden></select></div><div class="nav-label">WORKSPACE</div><nav aria-label="Main navigation" class="navigation"><a href="#overview" data-view="overview" class="nav-link active" aria-current="page"><span class="nav-icon">◫</span>Overview</a><a href="#products" data-view="products" class="nav-link"><span class="nav-icon">▤</span>Products</a><a href="#sales" data-view="sales" class="nav-link"><span class="nav-icon">↗</span>Sales</a><a href="#reports" data-view="reports" class="nav-link" id="reports-nav" hidden><span class="nav-icon">▥</span>Reports</a><a href="#team" data-view="team" class="nav-link" id="team-nav" hidden><span class="nav-icon">♙</span>Team</a><div class="nav-label nav-sub-label" id="business-nav-label" hidden>ACCOUNT</div><a href="#businesses" data-view="businesses" class="nav-link" id="business-nav" hidden><span class="nav-icon">B</span>Businesses</a><a href="#billing" data-view="billing" class="nav-link" id="billing-nav" hidden><span class="nav-icon">$</span>Billing</a></nav></div><div class="sidebar-bottom"><div class="profile-menu-container"><button id="profile-menu-trigger" class="profile-menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="profile-menu"><span id="user-initial" class="avatar">U</span><span class="profile-text"><strong id="user-name"></strong><small id="user-role"></small></span><span class="profile-chevron" aria-hidden="true">v</span></button><div id="profile-menu" class="profile-menu" role="menu" hidden><div class="profile-menu-identity"><span class="eyebrow">PROFILE</span><strong id="menu-profile-name"></strong><span id="menu-profile-email"></span><small id="menu-profile-role"></small></div><div class="theme-menu-setting"><label for="theme-mode">Appearance</label><select id="theme-mode" aria-label="Appearance"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div><button id="manage-account-menu" type="button" role="menuitem">Manage account</button><button id="logout" type="button" role="menuitem">Sign out</button></div></div></div></aside>
-  <main id="main" class="main-content" tabindex="-1"><header class="topbar"><div class="breadcrumb"><span>Workspace</span><span>/</span><strong id="breadcrumb">Overview</strong></div>    <aside class="sync-panel" aria-label="Connection and saved changes"><div><strong id="sync-status" role="status">Checking connection…</strong><p id="sync-detail" class="muted"></p></div><div class="sync-actions"><button class="text-button" id="sync-now" type="button">Sync now</button><button class="text-button" id="trust-device" type="button" hidden>Enable offline access</button></div></aside></header><div class="page-wrap">
+  <main id="main" class="main-content" tabindex="-1"><header class="topbar"><div class="breadcrumb"><span>Workspace</span><span>/</span><strong id="breadcrumb">Overview</strong></div>    <aside class="sync-panel" aria-label="Connection and saved changes"><div><strong id="sync-status" role="status">Checking connection…</strong><p id="sync-detail" class="muted"></p></div><div class="sync-actions"><button class="text-button" id="sync-now" type="button">Sync now</button><button class="text-button" id="trust-device" type="button" hidden>Enable offline access</button><button class="text-button" id="untrust-device" type="button" hidden>Turn off offline access</button></div></aside></header><div class="page-wrap">
 
     <section id="view-overview" class="view"><div class="page-heading"><div><h1>Overview</h1></div><button class="button secondary" data-go="products">View products <span>↗</span></button></div>
       <details class="help-drawer"><summary>About your overview</summary><p>Stock counts are estimates on this device. Recent activity shows confirmed changes.</p></details>

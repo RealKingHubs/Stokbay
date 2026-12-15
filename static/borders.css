@@ -1,0 +1,72 @@
+/* Borders and surfaces: one warm family for the whole app.
+   Generated from an audit of every screen and dialog, then hand tuned. Cool slate, navy and teal
+   borders and fills are mapped to the shared tokens so no screen looks like a different product. */
+:root{--hairline:var(--line);--fill-soft:#f3f1e8}
+:root[data-effective-theme="dark"]{--hairline:var(--border-subtle);--fill-soft:#1d2823}
+/* Dark */
+:root:root[data-effective-theme="dark"] div.auth-story{background-image:none;background-color:#0c2f24}
+:root:root[data-effective-theme="dark"] input{background-color:var(--bg-canvas)}
+:root:root[data-effective-theme="dark"] #password-visibility-1{background-color:var(--bg-canvas)}
+:root:root[data-effective-theme="dark"] #product-filter{background-color:var(--bg-canvas)}
+:root:root[data-effective-theme="dark"] label.search{background-color:var(--bg-canvas)}
+:root:root[data-effective-theme="dark"] #product-search{background-color:var(--bg-canvas)}
+:root:root[data-effective-theme="dark"] #sale-product-search{background-color:var(--bg-canvas)}
+:root:root[data-effective-theme="dark"] #report-type{background-color:var(--bg-canvas)}
+:root:root[data-effective-theme="dark"] #report-period{background-color:var(--bg-canvas)}
+:root:root[data-effective-theme="dark"] div.subscription-hero-main{background-image:none;background-color:var(--bg-surface)}
+:root:root[data-effective-theme="dark"] div.subscription-progress{background-color:var(--bg-surface-subtle)}
+:root:root[data-effective-theme="dark"] span.payment-card-icon{border-color:var(--border-subtle);background-color:var(--bg-surface-subtle)}
+:root:root[data-effective-theme="dark"] #billing-dev-banner{border-color:var(--border-subtle);background-color:var(--bg-surface-subtle)}
+:root:root[data-effective-theme="dark"] article.pricing-card{background-image:none;background-color:var(--bg-surface)}
+:root:root[data-effective-theme="dark"] article.pricing-card.standard-card{background-image:none;background-color:var(--bg-surface)}
+:root:root[data-effective-theme="dark"] article.pricing-card.premium-card{background-image:none;background-color:var(--bg-surface)}
+:root:root[data-effective-theme="dark"] #business-delete-input{background-color:var(--bg-canvas)}
+:root:root[data-effective-theme="dark"] #import-file{background-color:var(--bg-canvas)}
+:root:root[data-effective-theme="dark"] #password-visibility-4{background-color:var(--bg-canvas)}
+:root:root[data-effective-theme="dark"] select{background-color:var(--bg-canvas)}
+/* Light */
+:root:root:not([data-effective-theme="dark"]) #sync-status{border-color:var(--line);background-color:var(--fill-soft)}
+:root:root:not([data-effective-theme="dark"]) #trust-device{border-color:var(--line)}
+:root:root:not([data-effective-theme="dark"]) button.button.secondary{border-color:var(--line)}
+:root:root:not([data-effective-theme="dark"]) details.help-drawer{border-color:var(--line)}
+:root:root:not([data-effective-theme="dark"]) #attention{border-color:var(--line)}
+:root:root:not([data-effective-theme="dark"]) th.numeric{background-color:var(--fill-soft)}
+:root:root:not([data-effective-theme="dark"]) #activity{border-color:var(--line)}
+:root:root:not([data-effective-theme="dark"]) #product-import{border-color:var(--line)}
+:root:root:not([data-effective-theme="dark"]) #csv-export{border-color:var(--line)}
+:root:root:not([data-effective-theme="dark"]) #product-count{background-color:var(--paper)}
+:root:root:not([data-effective-theme="dark"]) label.search{border-color:var(--line)}
+:root:root:not([data-effective-theme="dark"]) #products-list{border-color:var(--line)}
+:root:root:not([data-effective-theme="dark"]) #sales-csv-export{border-color:var(--line)}
+:root:root:not([data-effective-theme="dark"]) #sales-import{border-color:var(--line)}
+:root:root:not([data-effective-theme="dark"]) div.queue-clear{border-color:var(--line)}
+:root:root:not([data-effective-theme="dark"]) div.report-controls.panel{border-color:var(--line)}
+:root:root:not([data-effective-theme="dark"]) div.rpt-placeholder{border-color:var(--line)}
+:root:root:not([data-effective-theme="dark"]) #team-count{background-color:var(--fill-soft)}
+:root:root:not([data-effective-theme="dark"]) #team-list{border-color:var(--line)}
+:root:root:not([data-effective-theme="dark"]) #business-count{background-color:var(--fill-soft)}
+:root:root:not([data-effective-theme="dark"]) #business-list{border-color:var(--line)}
+:root:root:not([data-effective-theme="dark"]) div.business-row-wrap{border-color:var(--line)}
+:root:root:not([data-effective-theme="dark"]) span.payment-secure-label{background-color:var(--fill-soft)}
+:root:root:not([data-effective-theme="dark"]) div.billing-toggle{background-color:var(--fill-soft)}
+:root:root:not([data-effective-theme="dark"]) span.plan-capacity{background-color:var(--fill-soft)}
+:root:root:not([data-effective-theme="dark"]) details.help-drawer.form-help{border-color:var(--line)}
+:root:root:not([data-effective-theme="dark"]) div.sale-total{background-color:var(--fill-soft)}
+/* Hand tuned: lines that were far too strong */
+.auth-tabs{border-bottom-color:var(--hairline)}
+.auth-tab.active{border-bottom-color:var(--green)}
+:root[data-effective-theme="dark"] .auth-tab.active{border-bottom-color:var(--accent-primary)}
+.sb-btn-ghost{border-color:var(--sb-btn-line)}
+#landing{--sb-btn-line:#7d8a83}
+:root[data-effective-theme="dark"] #landing{--sb-btn-line:#5f6f66}
+.sb-btn-ghost:hover{border-color:var(--sb-ink)}
+:root[data-effective-theme="dark"] .sb-band .sb-feature{border-color:rgba(255,255,255,.1)}
+/* Billing: pricing cards and hero follow the same surfaces as everything else */
+:root[data-effective-theme="dark"] :is(.subscription-hero-main,.pricing-card,.billing-dev-banner){background-image:none;background-color:var(--bg-surface);border-color:var(--border-subtle)}
+:root[data-effective-theme="dark"] .pricing-card.is-current{border-color:var(--accent-primary)}
+:root[data-effective-theme="dark"] .subscription-progress{background:var(--bg-surface-subtle)}
+/* Page background: warm cream in light mode, matching the sidebar, cards and landing page. */
+:root:root:not([data-effective-theme="dark"]) body{background-color:var(--bg)}
+/* Side effects of the surface cleanup: keep small badges readable on the softer fills. */
+:root:root:not([data-effective-theme="dark"]) .plan-capacity{color:var(--green)}
+.story-mark{color:#e8a33d}
