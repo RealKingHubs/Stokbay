@@ -985,6 +985,7 @@ class Handler(BaseHTTPRequestHandler):
                 '/': ('templates/index.html', 'text/html; charset=utf-8'),
                 '/app.js': ('static/app.js', 'text/javascript; charset=utf-8'),
                 '/styles.css': ('static/styles.css', 'text/css; charset=utf-8'),
+                '/favicon.svg': ('static/favicon.svg', 'image/svg+xml'),
                 '/sw.js': ('static/sw.js', 'text/javascript; charset=utf-8'),
                 '/offline.js': ('static/offline.js', 'text/javascript; charset=utf-8'),
                 '/borders.css': ('static/borders.css', 'text/css; charset=utf-8'),
