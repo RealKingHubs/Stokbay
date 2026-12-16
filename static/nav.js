@@ -12,6 +12,7 @@
     products: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
     sales: 'M4 17l5-5 4 4 7-8M15 8h5v5',
     reports: 'M5 20V11M12 20V4M19 20v-6',
+    expenses: 'M4 7h14a2 2 0 012 2v9a2 2 0 01-2 2H4zM4 7l11-3v3M16 14h4',
     team: 'M9 11a3 3 0 100-6 3 3 0 000 6zM3 20c0-3 2.7-5 6-5s6 2 6 5M17 11a2.5 2.5 0 100-5M18 15c2 .4 3 2 3 5',
     businesses: 'M4 20V8l8-4 8 4v12M9 20v-6h6v6',
     billing: 'M3 7h18v10H3zM3 11h18M7 15h3',

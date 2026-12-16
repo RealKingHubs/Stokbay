@@ -70,3 +70,16 @@
 /* Side effects of the surface cleanup: keep small badges readable on the softer fills. */
 :root:root:not([data-effective-theme="dark"]) .plan-capacity{color:var(--green)}
 .story-mark{color:#e8a33d}
+/* Report documents: same green header and one header-cell colour as the rest of the app. */
+.report-document .rpt-header{background:#0f3d2e;border-left-color:#e8a33d}
+:root[data-effective-theme="dark"] .report-document .rpt-header{background:#0c2f24}
+:root:root:not([data-effective-theme="dark"]) .rpt-table thead th{background-color:var(--fill-soft)}
+:root:root[data-effective-theme="dark"] .rpt-table thead th{background-color:var(--bg-surface-subtle)}
+@media print{.report-document .rpt-header{background:#fff!important}}
+/* Expense screen and report cells: same warm family as everything else. */
+:root:root:not([data-effective-theme="dark"]) #expense-form{border-color:var(--line)}
+:root:root:not([data-effective-theme="dark"]) dl.rpt-stats > div{background-color:var(--fill-soft)}
+:root:root:not([data-effective-theme="dark"]) td.rpt-product{background-color:var(--fill-soft)}
+:root:root:not([data-effective-theme="dark"]) td.numeric{background-color:var(--fill-soft)}
+:root:root:not([data-effective-theme="dark"]) div.panel.feature-card{border-color:var(--line)}
+:root:root[data-effective-theme="dark"] .rpt-table tbody tr:nth-child(even),:root:root[data-effective-theme="dark"] .rpt-table tbody tr:nth-child(even) td{background-color:rgba(255,255,255,.03)}

@@ -80,3 +80,14 @@ While online, an owner or manager can choose **Cost Price** on a product. Enter 
 ## Moving from an older version
 
 Read **Upgrade from an earlier ZIP** in `RUNBOOK.md` before upgrading. Earlier versions could apply an offline change to the wrong product if a deleted product's number was reused. This version blocks changes it cannot safely match. Keep pending changes on each device, back up the database, and check blocked entries against your records before removing them. The update cannot automatically repair any past mistakes.
+
+## Track expenses
+
+Expense tracking is optional and is switched on for each business.
+
+1. An owner opens **Businesses** and turns on **Track expenses**. Turning it off hides the feature but keeps every saved expense.
+2. Owners and managers then see **Expenses** in the menu. Enter the date, a category, an optional note and the amount, then choose **Add expense**.
+3. Pick a period (today, last 3 days, this week, this month or this year) to see the total, the amount by category and every entry. Use **Delete** to remove a wrong entry.
+4. Choose **Print / Save PDF** on the Expenses screen, or open **Reports**, pick **Expenses**, create the report and print it from there. Both give the same printable page.
+
+Expenses need a connection. They are not saved offline, and they do not change the sales or profit reports.

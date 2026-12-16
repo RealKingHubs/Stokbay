@@ -16,7 +16,7 @@ import re
 import secrets
 import time
 from threading import Lock
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from http import cookies
@@ -64,6 +64,9 @@ END;
 CREATE TRIGGER IF NOT EXISTS product_identity_immutable BEFORE UPDATE ON product_identities BEGIN
     SELECT RAISE(ABORT, 'Product identity is immutable');
 END;
+CREATE TABLE IF NOT EXISTS company_settings(company_id INTEGER PRIMARY KEY REFERENCES companies(id) ON DELETE CASCADE, expenses_enabled INTEGER NOT NULL DEFAULT 0 CHECK(expenses_enabled IN (0,1)));
+CREATE TABLE IF NOT EXISTS expenses(id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE, spent_on TEXT NOT NULL, category TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', amount_cents INTEGER NOT NULL CHECK(amount_cents>0), created_by INTEGER REFERENCES users(id) ON DELETE SET NULL, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+CREATE INDEX IF NOT EXISTS idx_expenses_company_date ON expenses(company_id,spent_on);
 CREATE TABLE IF NOT EXISTS sales(id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL REFERENCES companies(id), created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), total_cents INTEGER NOT NULL, created_by TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', UNIQUE(id,company_id));
 CREATE TABLE IF NOT EXISTS sale_items(id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, sale_id INTEGER NOT NULL, product_id INTEGER NOT NULL, name TEXT NOT NULL, sku TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity>0), unit_price_cents INTEGER NOT NULL, original_price_cents INTEGER CHECK(original_price_cents IS NULL OR original_price_cents>=0), reference_price_cents INTEGER CHECK(reference_price_cents IS NULL OR reference_price_cents>=0), price_type TEXT CHECK(price_type IS NULL OR price_type IN ('retail','wholesale')), discount_cents INTEGER CHECK(discount_cents IS NULL OR discount_cents>=0), FOREIGN KEY(sale_id,company_id) REFERENCES sales(id,company_id), FOREIGN KEY(product_id,company_id) REFERENCES products(id,company_id));
 CREATE UNIQUE INDEX IF NOT EXISTS sale_items_id_company_idx ON sale_items(id,company_id);
@@ -815,6 +818,53 @@ def commit_sales_import(db, company_id, user, prepared, file_hash, deduct_stock)
     return {'imported_sales':imported_sales, 'duplicate_file':False,
             'stock_deducted':bool(deduct_stock)}
 
+EXPENSE_PERIODS = {'day','3days','week','month','year'}
+EXPENSE_LIST_LIMIT = 500
+EXPENSE_MAX_CENTS = 100_000_000_000
+
+def expenses_enabled(db, company_id):
+    row = db.execute('SELECT expenses_enabled FROM company_settings WHERE company_id=?', (company_id,)).fetchone()
+    return bool(row and row[0])
+
+def expense_text(data, key, label, limit, required):
+    value = data.get(key, '')
+    if not isinstance(value, str): raise APIError(400, f'{label} must be text.')
+    value = ' '.join(value.split())
+    if required and not value: raise APIError(400, f'Enter a {label.lower()}.')
+    if len(value) > limit: raise APIError(400, f'Keep the {label.lower()} under {limit} characters.')
+    return value
+
+def expense_date(data, today):
+    raw = data.get('spent_on') or today.isoformat()
+    try: day = date.fromisoformat(raw) if isinstance(raw, str) and len(raw) == 10 else None
+    except ValueError: day = None
+    if day is None or day < date(2000, 1, 1) or day > today + timedelta(days=1):
+        raise APIError(400, 'Enter a valid date that is not in the future.')
+    return day.isoformat()
+
+def expense_zone():
+    import reports
+    try: return reports.ZoneInfo(os.environ.get('REPORT_TIMEZONE', 'Africa/Lagos'))
+    except (reports.ZoneInfoNotFoundError, ValueError):
+        raise APIError(503, 'Reporting time zone is unavailable. Ask your administrator to check the time zone setup.')
+
+def expense_report(db, cid, period):
+    import reports
+    if period not in EXPENSE_PERIODS: raise APIError(400, 'Invalid period')
+    zone = expense_zone()
+    window = reports.manual_window(period, zone)
+    first, last = window.start.astimezone(zone).date().isoformat(), window.end.astimezone(zone).date().isoformat()
+    where, args = 'company_id=? AND spent_on BETWEEN ? AND ?', (cid, first, last)
+    total, count = db.execute(f'SELECT COALESCE(SUM(amount_cents),0),COUNT(*) FROM expenses WHERE {where}', args).fetchone()
+    by_category = [dict(r) for r in db.execute(f'SELECT category,SUM(amount_cents) AS total_cents,COUNT(*) AS count FROM expenses WHERE {where} GROUP BY category ORDER BY SUM(amount_cents) DESC,category', args)]
+    items = [dict(r) for r in db.execute(f"""SELECT e.id,e.spent_on,e.category,e.note,e.amount_cents,u.name AS added_by FROM expenses e
+        LEFT JOIN users u ON u.id=e.created_by WHERE e.company_id=? AND e.spent_on BETWEEN ? AND ? ORDER BY e.spent_on DESC,e.id DESC LIMIT {EXPENSE_LIST_LIMIT}""", args)]
+    return {'kind': 'expenses', 'company_name': db.execute('SELECT name FROM companies WHERE id=?', (cid,)).fetchone()[0],
+            'period': period, 'label': window.label, 'start': window.start.isoformat(), 'end': window.end.isoformat(),
+            'timezone': zone.key, 'generated_at': datetime.now(zone).isoformat(), 'total_cents': total, 'count': count,
+            'average_cents': total // count if count else 0, 'by_category': by_category, 'items': items, 'truncated': count > EXPENSE_LIST_LIMIT}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = 'Stocbay'
     sys_version = ''
@@ -928,7 +978,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def public_session(self, db, token, csrf, company_id):
         u = db.execute('''SELECT u.id,u.name,u.email,u.role AS account_role,m.role,m.company_id,c.name AS company_name,CASE WHEN ?=0 THEN 'active' WHEN owner_sub.billing_interval IS NOT NULL THEN CASE WHEN owner_sub.status IN ('active','non_renewing') THEN 'active' ELSE COALESCE(owner_sub.status,'pending') END WHEN owner_sub.trial_ends_at>? AND owner_sub.billing_interval IS NULL THEN 'active' WHEN owner_sub.trial_ends_at IS NOT NULL THEN 'expired' ELSE 'pending' END AS subscription_status FROM users u JOIN company_memberships m ON m.account_id=u.id JOIN companies c ON c.id=m.company_id LEFT JOIN company_memberships owner_m ON owner_m.company_id=m.company_id AND owner_m.role='owner' AND owner_m.disabled=0 LEFT JOIN business_subscriptions owner_sub ON owner_sub.account_id=owner_m.account_id WHERE u.id=? AND m.company_id=? AND u.disabled=0 AND m.disabled=0''', (int(subscriptions_enforced()),utc_timestamp(),token,company_id)).fetchone()
-        return {'authenticated':True,'user':dict(u),'csrf_token':csrf}
+        user = dict(u)
+        user['expenses_enabled'] = expenses_enabled(db, user['company_id'])
+        return {'authenticated':True,'user':user,'csrf_token':csrf}
 
     def require(self, user, allowed=None):
         if not user: raise APIError(401,'Authentication required')
@@ -938,6 +990,43 @@ class Handler(BaseHTTPRequestHandler):
         supplied = self.headers.get('X-CSRF-Token','')
         if not supplied or not hmac.compare_digest(supplied.encode('utf-8'), user['csrf_token'].encode('ascii')):
             raise APIError(403,'Invalid CSRF token')
+
+    def expenses_api(self, db, user, cid, path):
+        """Expense tracking. Owners switch it on per business; owners and managers record and print expenses."""
+        if self.command != 'GET': self.csrf(user)
+        if path == '/api/settings/expenses':
+            if self.command != 'PUT': raise APIError(404, 'Not found')
+            self.require(user, {'owner'}); data = self.json_body()
+            if not isinstance(data.get('enabled'), bool): raise APIError(400, 'Choose on or off.')
+            db.execute('INSERT INTO company_settings(company_id,expenses_enabled) VALUES(?,?) ON CONFLICT(company_id) DO UPDATE SET expenses_enabled=excluded.expenses_enabled', (cid, int(data['enabled']))); db.commit()
+            return self.send_data(200, {'ok': True, 'expenses_enabled': data['enabled']})
+        self.require(user, {'owner', 'manager'})
+        if not expenses_enabled(db, cid):
+            raise APIError(403, 'Expense tracking is turned off for this business.')
+        if self.command == 'GET' and path == '/api/expenses':
+            params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+            return self.send_data(200, expense_report(db, cid, params.get('period', ['month'])[0]))
+        if self.command == 'POST' and path == '/api/expenses':
+            data = self.json_body()
+            category = expense_text(data, 'category', 'Category', 40, True)
+            note = expense_text(data, 'note', 'Note', 200, False)
+            amount = integer(data, 'amount_cents', 1, EXPENSE_MAX_CENTS)
+            spent_on = expense_date(data, datetime.now(expense_zone()).date())
+            db.execute('BEGIN IMMEDIATE')
+            try:
+                eid = db.execute('INSERT INTO expenses(company_id,spent_on,category,note,amount_cents,created_by) VALUES(?,?,?,?,?,?)', (cid, spent_on, category, note, amount, user['id'])).lastrowid
+                db.commit()
+            except Exception:
+                if db.in_transaction: db.rollback()
+                raise
+            return self.send_data(201, {'id': eid, 'spent_on': spent_on, 'category': category, 'note': note, 'amount_cents': amount})
+        match = re.fullmatch(r'/api/expenses/([1-9][0-9]*)', path)
+        if self.command == 'DELETE' and match:
+            deleted = db.execute('DELETE FROM expenses WHERE id=? AND company_id=?', (int(match.group(1)), cid)).rowcount
+            db.commit()
+            if not deleted: raise APIError(404, 'Expense not found')
+            return self.send_data(200, {'ok': True})
+        raise APIError(404, 'Not found')
 
     def dispatch(self):
         path = urlsplit(self.path).path
@@ -985,10 +1074,11 @@ class Handler(BaseHTTPRequestHandler):
                 '/': ('templates/index.html', 'text/html; charset=utf-8'),
                 '/app.js': ('static/app.js', 'text/javascript; charset=utf-8'),
                 '/styles.css': ('static/styles.css', 'text/css; charset=utf-8'),
-                '/favicon.svg': ('static/favicon.svg', 'image/svg+xml'),
                 '/sw.js': ('static/sw.js', 'text/javascript; charset=utf-8'),
                 '/offline.js': ('static/offline.js', 'text/javascript; charset=utf-8'),
                 '/borders.css': ('static/borders.css', 'text/css; charset=utf-8'),
+                '/expenses.css': ('static/expenses.css', 'text/css; charset=utf-8'),
+                '/expenses.js': ('static/expenses.js', 'text/javascript; charset=utf-8'),
                 '/ui.css': ('static/ui.css', 'text/css; charset=utf-8'),
                 '/ui.js': ('static/ui.js', 'text/javascript; charset=utf-8'),
                 '/invoices.css': ('static/invoices.css', 'text/css; charset=utf-8'),
@@ -1324,6 +1414,8 @@ class Handler(BaseHTTPRequestHandler):
                     db.execute('DELETE FROM products WHERE company_id=?',(target,))
                     db.execute('DELETE FROM company_memberships WHERE company_id=?',(target,))
                     db.execute('DELETE FROM session_workspaces WHERE company_id=?',(target,))
+                    db.execute('DELETE FROM expenses WHERE company_id=?',(target,))
+                    db.execute('DELETE FROM company_settings WHERE company_id=?',(target,))
                     db.execute('DELETE FROM companies WHERE id=?',(target,))
                     db.commit()
                 except APIError:
@@ -1445,6 +1537,8 @@ class Handler(BaseHTTPRequestHandler):
                     **stock_fields(report),
                     **reports.report_detail(report),
                 })
+            if path in ('/api/settings/expenses','/api/expenses') or path.startswith('/api/expenses/'):
+                return self.expenses_api(db, user, cid, path)
             if self.command == 'GET' and path == '/api/export.csv':
                 output=io.StringIO(newline=''); writer=csv.writer(output)
                 fields=['id','name','sku','category','price_cents','wholesale_price_cents','calculated_wholesale_price_cents','effective_wholesale_price_cents','quantity','reorder_level']

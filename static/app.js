@@ -17,6 +17,7 @@ const canSeeFinancials = () => ['owner','manager'].includes(state.session?.user.
 const isOwner = () => device.online && state.session?.user.role === 'owner';
 const canManageBilling = () => device.online && state.session?.user.account_role==='owner';
 const canReport = () => ['owner','manager'].includes(state.session?.user.role);
+const expensesOn = () => Boolean(state.session?.user.expenses_enabled);
 let reportGeneration = 0, reportData = null, reportBusy = '', businessToDelete = null;
 let toastTimer, lastQueueMarkup, publicPricingOptions = [], publicPricingPeriod = 'monthly';
 function notify(message) { if (window.StocbayUI) { window.StocbayUI.toast(message); return; } const node = $('#toast'); node.textContent = message; node.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { node.hidden = true; }, 4500); }
@@ -211,6 +212,8 @@ function updateWorkspace() {
   renderAccountPage();
   renderWorkspaces();
   $('#reports-nav').hidden = !canReport();
+  $('#expenses-nav').hidden = !(canReport() && expensesOn());
+  window.StocbayExpenses?.sync();
   if (!canReport()) { clearReport(); if (state.view === 'reports') navigate('overview'); }
   $('#team-nav').hidden = !isOwner(); $$('.can-manage').forEach(el => el.hidden = !canManage()); $$('.can-sell').forEach(el => el.hidden = !canSell());
   $('#csv-export').hidden = !device.online;
@@ -347,7 +350,7 @@ async function handleBillingReturn() {
     location.hash='billing';navigate('billing');renderWorkspaces();notify('Subscription confirmed.');
   } catch(error) { notify(error.message||'Payment could not be confirmed.'); }
 }
-function navigate(view) { if(view==='pricing')view='billing'; $('#profile-menu').hidden=true;$('#profile-menu-trigger').setAttribute('aria-expanded','false'); if (!['overview','products','sales','team','reports','manage-account','businesses','billing','subscription-required'].includes(view) || (view === 'team' && !isOwner()) || (view === 'reports' && !canReport()) || (view === 'businesses' && state.session?.user.role!=='owner') || (view === 'billing' && !canManageBilling()) || (view === 'manage-account' && !device.online)) view = 'overview'; if (state.view === 'reports' && view !== 'reports') clearReport(); state.view = view; $$('.view').forEach(el => el.hidden = el.id !== `view-${view}`); $$('.nav-link').forEach(el => { const active = el.dataset.view === view; el.classList.toggle('active', active); if (active) el.setAttribute('aria-current','page'); else el.removeAttribute('aria-current'); }); $('#breadcrumb').textContent = view==='manage-account'?'Manage account':cap(view); renderReportControls(); }
+function navigate(view) { if(view==='pricing')view='billing'; $('#profile-menu').hidden=true;$('#profile-menu-trigger').setAttribute('aria-expanded','false'); if (!['overview','products','sales','team','reports','expenses','manage-account','businesses','billing','subscription-required'].includes(view) || (view === 'team' && !isOwner()) || (view === 'reports' && !canReport()) || (view === 'expenses' && !(canReport() && expensesOn())) || (view === 'businesses' && state.session?.user.role!=='owner') || (view === 'billing' && !canManageBilling()) || (view === 'manage-account' && !device.online)) view = 'overview'; if (state.view === 'reports' && view !== 'reports') clearReport(); state.view = view; $$('.view').forEach(el => el.hidden = el.id !== `view-${view}`); $$('.nav-link').forEach(el => { const active = el.dataset.view === view; el.classList.toggle('active', active); if (active) el.setAttribute('aria-current','page'); else el.removeAttribute('aria-current'); }); $('#breadcrumb').textContent = view==='manage-account'?'Manage account':cap(view); renderReportControls(); window.StocbayExpenses?.onView(view); }
 window.addEventListener('hashchange', () => {
   if(state.session){navigate(location.hash.slice(1));return;}
   if(location.hash==='#login')showAuth('','login');
@@ -1433,7 +1436,7 @@ async function init() {
   try { await db.forget(); } catch { /* no verified local account is shown */ }
 }
 // Report data stays in memory and is cleared on a workspace/connection change.
-const reportTypes = {'summary':'Sales summary', 'products':'Sales by product', 'top-sellers':'Top sellers', 'low-stock':'Low stock'};
+const reportTypes = {'summary':'Sales summary', 'products':'Sales by product', 'top-sellers':'Top sellers', 'low-stock':'Low stock', 'expenses':'Expenses'};
 const reportPeriods = {day:'Today', '3days':'Last 3 days', week:'This week', month:'This month', year:'This year'};
 const selectedReport = () => $('#report-type').value;
 const selectedReportPeriod = () => selectedReport() === 'low-stock' ? 'stock' : $('#report-period').value;
@@ -1453,6 +1456,8 @@ function renderReportControls() {
   generate.textContent = reportBusy === 'create' ? 'Creating…' : reportData ? 'Refresh report' : 'Create report';
   print.disabled = !device.online || !canReport() || !reportData || Boolean(reportBusy);
   print.textContent = reportBusy === 'print' ? 'Preparing…' : 'Print / Save PDF';
+  const expenseOption = $('#report-type-expenses'); expenseOption.hidden = expenseOption.disabled = !expensesOn();
+  if (!expensesOn() && selectedReport() === 'expenses') $('#report-type').value = 'summary';
   const stockOnly = selectedReport() === 'low-stock';
   $('#report-period-field').hidden = stockOnly;
   $('#report-period').disabled = stockOnly;
@@ -1509,6 +1514,7 @@ function reportNotes(data, profitability) {
   return notes.map(note => `<p class="rpt-note">${note}</p>`).join('');
 }
 function displayReport(data, type) {
+  if (type === 'expenses') { $('#report-output').innerHTML = window.StocbayExpenses.documentHtml(data); return; }
   const num = reportNumber, cash = reportMoney;
   const section = (title, content) => `<section class="rpt-section"><h3>${title}</h3>${content}</section>`;
   const products = ['Product', reportProduct];
@@ -1538,6 +1544,7 @@ function displayReport(data, type) {
     <footer class="rpt-footer">${type === 'low-stock' ? 'Active products only.' : 'Confirmed changes only. Sync all devices before sharing.'}</footer></article>`;
 }
 function validReportData(data, period) {
+  if (data?.kind === 'expenses') return data.period === period && typeof data.company_name === 'string' && typeof data.timezone === 'string' && Number.isFinite(Date.parse(data.generated_at)) && Number.isFinite(Date.parse(data.start)) && Number.isFinite(Date.parse(data.end)) && Array.isArray(data.items) && Array.isArray(data.by_category);
   if (!data || data.period !== period || typeof data.company_name !== 'string' || typeof data.timezone !== 'string' || !Number.isFinite(Date.parse(data.generated_at)) || !Array.isArray(data.low_stock)) return false;
   return period === 'stock' || (Number.isFinite(Date.parse(data.start)) && Number.isFinite(Date.parse(data.end)) &&
     ['product_summary','top_units','top_revenue'].every(key => Array.isArray(data[key])));
@@ -1561,7 +1568,7 @@ $('#report-form').addEventListener('submit', async event => {
   try {
     const before = await verified(ctx);
     if (!valid()) return;
-    const response = await request(`/api/reports?period=${encodeURIComponent(period)}`,{headers:syncHeaders(before.user)});
+    const response = await request(`${type === 'expenses' ? '/api/expenses' : '/api/reports'}?period=${encodeURIComponent(period)}`,{headers:syncHeaders(before.user)});
     const data = await responseData(response);
     if (!valid()) return;
     if (response.status === 401) { await lockWorkspace(ctx, 'Your session ended. Sign in online to continue.'); return; }
