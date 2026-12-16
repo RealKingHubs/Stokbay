@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from contextlib import closing
 import json
 import os
 import sqlite3
@@ -30,7 +31,7 @@ class ManualReportTests(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         self.clients = {}
-        with app.connect() as db:
+        with closing(app.connect()) as db, db:
             db.executemany('INSERT INTO companies VALUES (?,?)', [(1,'Alpha'),(2,'Other')])
             for uid, role, company, disabled in [(1,'owner',1,0),(2,'manager',1,0),(3,'staff',1,0),(4,'viewer',1,0),(5,'owner',2,0),(6,'manager',1,1)]:
                 db.execute('INSERT INTO users VALUES (?,?,?, ?,?,?,?,?)', (uid,company,role, f'{uid}@example.com','x','x',role,disabled))
@@ -84,7 +85,7 @@ class ManualReportTests(unittest.TestCase):
         self.assertNotIn('Widget',json.dumps(other))
 
     def test_stock_only_excludes_archived_products_keeps_prior_sales(self):
-        with app.connect() as db:
+        with closing(app.connect()) as db, db:
             db.execute('UPDATE products SET archived=1 WHERE id=1')
             db.execute('INSERT INTO products (id,company_id,name,sku,category,price_cents,price_known,quantity,reorder_level) '
                        "VALUES (3,1,'No price','C','',0,0,2,2)")
@@ -97,7 +98,7 @@ class ManualReportTests(unittest.TestCase):
         self.assertEqual(stock['low_stock'], [{'name':'No price','sku':'C','quantity':2,'reorder_level':2}])
         self.assertNotIn('product_summary', stock)
         self.assertEqual(self.clients[3].request('GET','/api/reports?period=stock')[0], 403)
-        with app.connect() as db:
+        with closing(app.connect()) as db, db:
             calls = []
             db.set_trace_callback(calls.append)
             reports.inventory_snapshot(db, 1, ZoneInfo('Africa/Lagos'))
@@ -122,7 +123,7 @@ class ManualReportTests(unittest.TestCase):
 
     def test_scoped_read_does_not_read_recipients_or_other_company(self):
         calls=[]
-        with app.connect() as db:
+        with closing(app.connect()) as db, db:
             db.set_trace_callback(calls.append)
             reports.read_reports(db,reports.manual_window('day',ZoneInfo('UTC'),NOW), company_id=1)
         sql='\n'.join(calls).lower()
@@ -134,7 +135,7 @@ class ManualReportTests(unittest.TestCase):
         # WAL allows a separate writer to commit after our first snapshot read.
         with sqlite3.connect(app.DB) as setup:
             setup.execute('PRAGMA journal_mode=WAL')
-        with app.connect() as reader:
+        with closing(app.connect()) as reader, reader:
             changed = []
             def trace(sql):
                 if not changed and 'SELECT s.total_cents' in sql:
@@ -147,6 +148,6 @@ class ManualReportTests(unittest.TestCase):
             _, result = reports.read_reports(reader, reports.manual_window('day', ZoneInfo('Africa/Lagos'), NOW), company_id=1)
         self.assertTrue(changed)
         self.assertEqual((result[0].sale_count, result[0].inventory_units), (2,1))
-        with app.connect() as reader:
+        with closing(app.connect()) as reader, reader:
             _, fresh = reports.read_reports(reader, reports.manual_window('day', ZoneInfo('Africa/Lagos'), NOW), company_id=1)
         self.assertEqual((fresh[0].sale_count, fresh[0].inventory_units), (3,99))

@@ -80,13 +80,14 @@ Copy `.env.example` to `.env` and edit the commented settings there. The web app
 - [Testing guide](docs/testing/README.md)
 - [Contribution workflow](CONTRIBUTING.md)
 - [Operations and deployment runbook](RUNBOOK.md)
+- [Render production deployment guide](docs/render.md)
 - [Everyday user guide](USER_GUIDE.md)
 
 Browser storage and synchronization retain their original internal keys so existing theme preferences and offline queues continue to work after the name change. These keys do not affect the product name.
 
 ## Deployment notes
 
-For hosted use, configure `DATABASE_URL` with PostgreSQL; the Render service is configured to refuse local SQLite storage. Free hosting tiers can sleep, have ephemeral app storage, or pause inactive databases. A scheduled database cleanup job is maintenance and does not keep the web service awake. Review [RUNBOOK.md](RUNBOOK.md) for migration, backups, SMTP, and deployment limitations. This repository has not had an independent production security audit.
+For hosted use, configure `DATABASE_URL` with PostgreSQL; the Render service is configured to refuse local SQLite storage. Free hosting tiers can sleep, have ephemeral app storage, or pause inactive databases. A scheduled database cleanup job is maintenance and does not keep the web service awake. See the [Render deployment guide](docs/render.md) and [RUNBOOK.md](RUNBOOK.md) for deployment, migration, backups, SMTP, and operating limitations. This repository has not had an independent production security audit.
 
 ## Contributing
 

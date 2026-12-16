@@ -1072,6 +1072,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise APIError(404,message)
             static = {
                 '/': ('templates/index.html', 'text/html; charset=utf-8'),
+                '/favicon.svg': ('static/favicon.svg', 'image/svg+xml'),
                 '/app.js': ('static/app.js', 'text/javascript; charset=utf-8'),
                 '/styles.css': ('static/styles.css', 'text/css; charset=utf-8'),
                 '/sw.js': ('static/sw.js', 'text/javascript; charset=utf-8'),
