@@ -18,6 +18,8 @@
 .sb-btn-primary{background:var(--sb-green);color:var(--sb-on-green)}.sb-btn-primary:hover{background:var(--sb-green-d)}
 .sb-btn-ghost{background:transparent;color:var(--sb-ink);border-color:var(--sb-ink)}
 .sb-btn-ghost:hover{background:var(--sb-ink);color:var(--sb-bg)}
+.sb-btn-install{background:#eaf1e9;color:#234738;border-color:#d5e2d5}
+.sb-btn-install:hover{background:#dce9dc}
 /* dark theme tokens. The app sets data-effective-theme from the light, dark or system setting. */
 :root[data-effective-theme="dark"] #landing{color-scheme:dark;--sb-nav:rgba(14,21,18,.9);--sb-soft:#173a2d;--sb-on-green:#08140f;--sb-band:#12392c;--sb-cta:#1d2823;--sb-cta-ink:#ece8dd;--sb-bg:#0e1512;--sb-card:#161f1b;--sb-ink:#ece8dd;--sb-muted:#a2ada6;--sb-line:#2a3832;--sb-green:#4cc19a;--sb-green-d:#3aa985}
 :root[data-effective-theme="light"] #landing{color-scheme:light}
@@ -88,10 +90,17 @@
 .sb-cta h2{font-size:clamp(1.8rem,4vw,2.6rem);margin-bottom:12px}
 .sb-cta p{color:#c5cdc8;margin-bottom:26px}
 .sb-cta .sb-btn-primary{background:var(--sb-gold);color:#14201b}
-.sb-footer{padding:40px 0;border-top:1px solid var(--sb-line);color:var(--sb-muted);font-size:.92rem}
-.sb-footer-row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;align-items:center}
-.sb-footer a,.sb-footer button{color:var(--sb-muted);background:none;border:0;font:inherit;cursor:pointer;text-decoration:none;padding:0;margin-left:20px}
-.sb-footer a:hover,.sb-footer button:hover{color:var(--sb-green)}
+.sb-footer{padding:56px 0 0;background:var(--sb-band);color:#d0e2d8;font-size:.92rem}
+.sb-footer-main{display:grid;grid-template-columns:1.6fr repeat(3,minmax(130px,1fr));gap:clamp(24px,5vw,64px);padding-bottom:44px}
+.sb-footer-brand .sb-brand{display:inline-block;color:#fff;font-size:1.5rem}
+.sb-footer-brand .sb-brand b{color:var(--sb-gold)}
+.sb-footer-brand p{max-width:280px;margin:14px 0 0;color:#b4cfc1;line-height:1.7}
+.sb-footer-col{display:flex;flex-direction:column;align-items:flex-start;gap:11px}
+.sb-footer-col h2{margin:3px 0 8px;color:#fff;font:700 .78rem/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:.09em;text-transform:uppercase}
+.sb-footer a,.sb-footer button{color:#c4d9ce;background:none;border:0;font:inherit;cursor:pointer;text-decoration:none;padding:0;text-align:left;transition:color .15s}
+.sb-footer a:hover,.sb-footer button:hover{color:#fff}
+.sb-footer a:focus-visible,.sb-footer button:focus-visible{outline:3px solid var(--sb-gold);outline-offset:4px;border-radius:2px}
+.sb-footer-bottom{display:flex;justify-content:space-between;gap:16px;border-top:1px solid #ffffff24;padding:18px 0 20px;color:#a8c5b5;font-size:.82rem}
 /* motion */
 /* Hidden only when JS is running, so content never stays invisible if the script fails. */
 .sb-js [data-reveal]{opacity:0;transform:translateY(18px);transition:opacity .6s ease,transform .6s ease}
@@ -100,6 +109,8 @@
 /* responsive */
 @media (max-width:900px){
   .sb-hero-grid,.sb-steps,.sb-plans,.sb-features{grid-template-columns:1fr}
+  .sb-footer-main{grid-template-columns:repeat(2,minmax(0,1fr));gap:32px}
+  .sb-footer-brand{grid-column:1/-1}
   .sb-device{transform:none}
   .sb-menu{display:block}
   .sb-links{display:none;position:absolute;left:0;right:0;top:68px;flex-direction:column;align-items:stretch;gap:0;background:var(--sb-bg);padding:8px 20px 20px;border-bottom:1px solid var(--sb-line)}
@@ -108,4 +119,5 @@
   .sb-links .sb-btn{text-align:center;margin-top:8px}
   .sb-theme{margin-top:8px}
 }
+@media (max-width:520px){.sb-footer{padding-top:40px}.sb-footer-main{grid-template-columns:1fr 1fr;gap:28px 20px}.sb-footer-brand{grid-column:1/-1}.sb-footer-bottom{flex-direction:column;gap:5px}}
 :root[data-effective-theme="dark"] .sb-toast{color:#bfe9d8}

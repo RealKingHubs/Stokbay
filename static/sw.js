@@ -1,8 +1,8 @@
 'use strict';
 // Bump the version when changing the shell files. This worker never handles APIs.
 const prefix = 'stockroom-shell-';
-const cacheName = `${prefix}v106`;
-const files = ['/', '/favicon.svg', '/styles.css', '/offline.js', '/app.js', '/app-theme.css', '/borders.css', '/expenses.css', '/expenses.js', '/ui.css', '/ui.js', '/invoices.css', '/nav.css', '/nav.js', '/landing/landing.css', '/landing/landing.js', '/landing/landing-data.js'];
+const cacheName = `${prefix}v114`;
+const files = ['/', '/favicon.svg', '/manifest.webmanifest', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/pwa.js', '/styles.css', '/offline.js', '/app.js', '/app-theme.css', '/borders.css', '/expenses.css', '/expenses.js', '/ui.css', '/ui.js', '/invoices.css', '/nav.css', '/nav.js', '/landing/landing.css', '/landing/landing.js', '/landing/landing-data.js'];
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(cacheName);

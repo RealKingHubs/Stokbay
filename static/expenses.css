@@ -1,13 +1,18 @@
 /* Expense tracking: form, switch, table and print rules. */
-.expense-form{display:grid;grid-template-columns:150px 1fr 1.4fr 150px auto;gap:12px;align-items:end;padding:20px;margin-bottom:20px}
-.expense-form label{display:grid;gap:6px;font-weight:600;font-size:13px}
+.expense-form{display:grid;grid-template-columns:minmax(130px,1fr) minmax(160px,1.1fr) minmax(220px,1.45fr) minmax(130px,.9fr) max-content;gap:12px;align-items:end;padding:20px;margin-bottom:20px}
+.expense-form label{display:grid;min-width:0;gap:6px;margin-bottom:0;font-weight:600;font-size:13px}
 .expense-form input{min-height:44px;padding:0 12px}
 .expense-form label>span small{font-weight:400;margin-left:4px}
-.expense-form .button{min-height:44px}
+.expense-form .button{min-height:44px;white-space:nowrap}
 .expense-error{grid-column:1/-1;margin:0;color:var(--ui-bad)}
-.expense-toolbar{display:flex;justify-content:flex-end;margin-bottom:12px}
-.expense-toolbar label{display:flex;align-items:center;gap:10px;font-weight:600}
-.expense-toolbar select{min-height:42px}
+.expense-toolbar{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:nowrap;margin-bottom:12px;padding:12px 16px;border:1px solid var(--line);border-radius:14px;background:var(--paper)}
+.expense-toolbar>label{display:flex;width:auto;flex:0 0 auto;align-items:center;gap:12px;margin:0;font-weight:600;white-space:nowrap}
+.expense-toolbar select{width:auto;min-height:42px;margin:0;padding:8px 36px 8px 12px}
+.expense-toolbar>label select{min-width:155px}
+.expense-bulk-delete{display:flex;align-items:center;gap:10px;flex-wrap:nowrap;margin-left:auto;padding-left:20px;border-left:1px solid var(--line)}
+.expense-bulk-delete label{width:auto;margin:0;color:var(--muted);font-size:12px;white-space:nowrap}
+.expense-bulk-delete select{min-width:140px}
+.expense-bulk-delete .button{min-height:42px}
 .danger-link{color:var(--ui-bad)}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .feature-card{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:18px 20px;margin:0 0 22px}
@@ -23,7 +28,9 @@
 :root[data-effective-theme="dark"] .feature-switch::after{background:var(--text-primary)}
 :root[data-effective-theme="dark"] .feature-switch[aria-checked="true"]{background:var(--accent-primary);border-color:var(--accent-primary)}
 :root[data-effective-theme="dark"] .feature-switch[aria-checked="true"]::after{background:var(--on-green)}
-@media (max-width:900px){.expense-form{grid-template-columns:1fr 1fr}.expense-form .expense-note,.expense-form .button{grid-column:1/-1}.feature-card{flex-direction:column;align-items:flex-start}}
+@media (max-width:980px){.expense-form{grid-template-columns:1fr 1fr}.expense-form .expense-note,.expense-form .button{grid-column:1/-1}.feature-card{flex-direction:column;align-items:flex-start}}
+@media (max-width:900px){.expense-toolbar{flex-wrap:wrap}.expense-bulk-delete{margin-left:0}}
+@media (max-width:650px){.expense-toolbar{display:grid;grid-template-columns:1fr;gap:12px;padding:12px}.expense-toolbar>label{justify-content:space-between}.expense-toolbar>label select{flex:0 1 190px;min-width:120px}.expense-bulk-delete{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,1fr);gap:8px 10px;margin:0;padding:12px 0 0;border-left:0;border-top:1px solid var(--line)}.expense-bulk-delete label{grid-column:1/-1}.expense-bulk-delete select{width:100%;min-width:0}.expense-bulk-delete .button{width:100%;padding-inline:10px}}
 @media (prefers-reduced-motion:reduce){.feature-switch,.feature-switch::after{transition:none}}
 @media print{.no-print{display:none!important}}
 @media print {

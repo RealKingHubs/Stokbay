@@ -5,10 +5,11 @@ Stocbay is a multi-business inventory and point-of-sale application. It uses a b
 ## Features
 
 - Separate business workspaces with owner, manager, staff, and viewer roles.
-- Product catalog, stock adjustments, CSV/XLSX product and sales imports, and inventory and sales CSV exports.
+- Product catalog, stock adjustments, CSV/XLSX product, sales, and expense imports, and inventory, sales, report, and expense CSV exports.
 - Sales entry with stock validation, per-line discounts, required notes for discounted sales, and sale history.
 - Moving weighted-average stock costing; cost and profit details are restricted to owners and managers.
 - Offline sales and eligible restocks queued in the browser and synchronized when connected.
+- Installable web app for phones, tablets, and desktop browsers, with an offline app shell.
 - Printable reports and optional scheduled weekly/monthly email reports.
 - Render deployment configuration, Supabase PostgreSQL schema, and a guarded SQLite migration tool.
 
@@ -55,6 +56,7 @@ The app loads a local `.env` file at startup without overriding variables alread
 | `SECURE_COOKIE` | `0` | Set to `1` only when served through correctly configured HTTPS. |
 | `SITE_BASE_URL` | Unset | Public HTTPS origin used for payment callback URLs. Set it before enabling Paystack checkout. |
 | `PAYSTACK_ENFORCE_SUBSCRIPTION` | `0` | Subscription gate is enforced only when this is enabled and `APP_ENV=production`. |
+| `BILLING_EXEMPT_EMAILS` | Unset | Comma-separated owner account email allowlist. Matching emails bypass billing and business-count limits; match is case-insensitive. |
 | `PAYSTACK_SECRET_KEY` | Unset | Paystack API secret. Store as a host secret; never expose it to browser code. |
 | `PAYSTACK_WEBHOOK_SECRET` | Unset | Secret used to verify Paystack webhooks. |
 | `PAYSTACK_PLAN_BASIC_MONTHLY` / `PAYSTACK_PLAN_BASIC_ANNUALLY` | Unset | Paystack plan codes for Basic billing intervals. |

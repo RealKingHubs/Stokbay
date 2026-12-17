@@ -7,7 +7,11 @@
   const form = document.getElementById('expense-form');
   const output = document.getElementById('expense-output');
   const periodSelect = document.getElementById('expense-period');
+  const deletePeriodSelect = document.getElementById('expense-delete-period');
+  const deleteRangeButton = document.getElementById('delete-expenses-range');
   const printButton = document.getElementById('print-expenses');
+  const exportButton = document.getElementById('expense-export');
+  const importButton = document.getElementById('expense-import');
   const offlineNote = document.getElementById('expense-offline');
   const errorBox = document.getElementById('expense-error');
   const toggle = document.getElementById('expenses-toggle');
@@ -49,6 +53,9 @@
     const online = device.online;
     offlineNote.hidden = online;
     printButton.disabled = !online || !data;
+    exportButton.disabled = !online || !data;
+    importButton.disabled = !online || !['owner','manager'].includes(state.session?.user.role) || !expensesOn();
+    deleteRangeButton.disabled = !online || !['owner','manager'].includes(state.session?.user.role) || !expensesOn();
     form.querySelectorAll('input,button').forEach((el) => { el.disabled = !online; });
   };
 
@@ -105,7 +112,38 @@
   });
 
   periodSelect.addEventListener('change', () => void load());
+  deleteRangeButton.addEventListener('click', async () => {
+    if (!device.online || !['owner','manager'].includes(state.session?.user.role)) return;
+    deleteRangeButton.disabled = true;
+    try {
+      const period = deletePeriodSelect.value;
+      const preview = await api('/api/expenses/delete-preview?period=' + encodeURIComponent(period));
+      if (!preview.count) {
+        notify(`No expenses found in ${preview.label}.`);
+        return;
+      }
+      const confirmed = await StocbayUI.confirm({
+        title: 'Delete these expenses?',
+        message: `This will permanently delete ${number(preview.count)} expenses totaling ${money(preview.total_cents)} from ${day(preview.start)} to ${day(preview.end)} (${preview.label}). This cannot be undone.`,
+        confirmLabel: `Delete ${number(preview.count)} expenses`, tone: 'danger',
+      });
+      if (!confirmed) return;
+      const result = await api('/api/expenses/bulk?period=' + encodeURIComponent(period), {
+        method: 'DELETE', body: { expected_count: preview.count },
+      });
+      notify(`${number(result.deleted)} expenses deleted.`);
+      await load();
+    } catch (error) { notify(error.message); }
+    finally { deleteRangeButton.disabled = !device.online || !['owner','manager'].includes(state.session?.user.role) || !expensesOn(); }
+  });
   printButton.addEventListener('click', () => { if (device.online && data) window.print(); });
+  exportButton.addEventListener('click', () => {
+    if (!device.online || !data) return;
+    const link = document.createElement('a');
+    link.href = '/api/expenses/export.csv?period=' + encodeURIComponent(periodSelect.value);
+    link.download = `stocbay-expenses-${periodSelect.value}.csv`;
+    link.click();
+  });
 
   const sync = () => {
     const on = expensesOn();
@@ -130,6 +168,7 @@
   window.StocbayExpenses = Object.freeze({
     sync,
     documentHtml,
+    reload: load,
     onView(name) {
       if (name === 'businesses') sync();
       if (name !== 'expenses') return;

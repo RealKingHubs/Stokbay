@@ -27,7 +27,7 @@ from uuid import UUID
 from env_config import load_dotenv
 from database import (INTEGRITY_ERRORS, apply_postgres_schema,
                       connect as connect_database, using_postgres)
-from spreadsheet_import import SpreadsheetError, parse_products, parse_sales, read_spreadsheet
+from spreadsheet_import import SpreadsheetError, parse_expenses, parse_products, parse_sales, read_spreadsheet
 
 ROOT = Path(__file__).resolve().parent
 DB = os.environ.get('INVENTORY_DB', str(ROOT / 'inventory.db'))
@@ -42,6 +42,7 @@ EMAIL_RE = re.compile(r'^[^\s@]{1,128}@[^\s@]{1,128}\.[^\s@]{1,128}$')
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS companies(id INTEGER PRIMARY KEY, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS import_batches(company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE, kind TEXT NOT NULL CHECK(kind IN ('products','sales')), file_hash TEXT NOT NULL, item_count INTEGER NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), PRIMARY KEY(company_id,kind,file_hash));
+CREATE TABLE IF NOT EXISTS expense_import_batches(company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE, file_hash TEXT NOT NULL, item_count INTEGER NOT NULL, created_by INTEGER REFERENCES users(id) ON DELETE SET NULL, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), PRIMARY KEY(company_id,file_hash));
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL REFERENCES companies(id), name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, salt TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('owner','manager','staff','viewer')), disabled INTEGER NOT NULL DEFAULT 0, UNIQUE(id,company_id));
 CREATE TABLE IF NOT EXISTS company_memberships(account_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE, role TEXT NOT NULL CHECK(role IN ('owner','manager','staff','viewer')), disabled INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(account_id,company_id));
 CREATE INDEX IF NOT EXISTS memberships_company_idx ON company_memberships(company_id,account_id);
@@ -325,8 +326,12 @@ def add_calendar_months(moment,months):
     year,month=divmod(total,12); month+=1
     return moment.replace(year=year,month=month,day=min(moment.day,calendar.monthrange(year,month)[1]))
 
-def public_subscription(row):
+def public_subscription(row, billing_exempt=False):
     current=dict(row) if row else {'plan':'standard','billing_interval':None,'status':'active','trial_started_at':None,'trial_ends_at':None}
+    if billing_exempt:
+        current.update(plan='premium', billing_interval=None, status='active', trial_started_at=None,
+                       trial_ends_at=None, trial_active=False, trial_days_remaining=0, billing_exempt=True)
+        return current
     now=utc_timestamp()
     trial_end=current.get('trial_ends_at')
     trial_active=bool(not current.get('billing_interval') and trial_end and trial_end>now)
@@ -337,7 +342,15 @@ def public_subscription(row):
     if paid_active or trial_active or not subscriptions_enforced(): current['status']='active'
     elif trial_end: current['status']='expired'
     else: current['status']='pending'
+    current['billing_exempt']=False
     return current
+
+def billing_exempt_email(email):
+    """Exact, case-insensitive match against server-managed exempt owner emails."""
+    normalized=str(email or '').strip().casefold()
+    if not normalized: return False
+    configured={item.strip().casefold() for item in os.environ.get('BILLING_EXEMPT_EMAILS','').split(',') if item.strip()}
+    return normalized in configured
 
 def subscriptions_enforced():
     # Development is always an open sandbox. Billing gates only activate when
@@ -586,11 +599,32 @@ def group_import_sales(lines):
     return list(groups.values()), errors
 
 
-def prepare_import(db, company_id, kind, filename, content, deduct_stock=False):
+def prepare_import(db, company_id, kind, filename, content, deduct_stock=False, column_map=None):
     try:
         headers, rows = read_spreadsheet(filename, content)
-        parsed, errors = (parse_products(headers, rows) if kind == 'products'
-                          else parse_sales(headers, rows))
+        if kind == 'products':
+            parsed, errors = parse_products(headers, rows)
+        elif kind == 'expenses':
+            if column_map:
+                required = ('date','category','amount')
+                sources = [column_map.get(key) for key in required]
+                if any(source not in headers for source in sources) or len(set(sources)) != len(sources):
+                    raise APIError(400, 'Choose a different spreadsheet column for each required expense field.')
+                amount_mode = column_map.get('amount_mode', 'currency')
+                if amount_mode not in ('currency','cents'):
+                    raise APIError(400, 'Choose whether the amount column uses currency or minor units.')
+                amount_key = 'amount_cents' if amount_mode == 'cents' else 'amount'
+                mapped_rows = []
+                for row in rows:
+                    mapped = {'row_number':row['row_number'], 'date':row[sources[0]],
+                              'category':row[sources[1]], amount_key:row[sources[2]],
+                              'note':row.get(column_map.get('note'), '') if column_map.get('note') in headers else ''}
+                    mapped_rows.append(mapped)
+                headers = ['date','category',amount_key,'note']
+                rows = mapped_rows
+            parsed, errors = parse_expenses(headers, rows, datetime.now(expense_zone()).date(), EXPENSE_MAX_CENTS)
+        else:
+            parsed, errors = parse_sales(headers, rows)
     except SpreadsheetError as exc:
         raise APIError(400, str(exc)) from None
     errors = list(errors)
@@ -626,6 +660,9 @@ def prepare_import(db, company_id, kind, filename, content, deduct_stock=False):
                                   for p in rows_to_import if p['sku_generated']][:20],
                 'generated_sku_count':sum(1 for p in rows_to_import if p['sku_generated']),
                 'missing_price_count':missing_price_count}
+    elif kind == 'expenses':
+        return {'rows':parsed, 'errors':errors[:50], 'row_count':len(rows),
+                'import_count':len(parsed), 'total_cents':sum(row['amount_cents'] for row in parsed)}
     else:
         groups, group_errors = group_import_sales(parsed)
         errors.extend(group_errors)
@@ -658,7 +695,7 @@ def save_import_batch(db, company_id, kind, file_hash, count, actor_name):
 
 
 def import_kind_from_path(path):
-    """Recognize product/sales import endpoints, including legacy URL shapes."""
+    """Recognize product, sales, and expense import endpoints."""
     parts = set(path.rstrip('/').lower().split('/'))
     if 'import' not in parts:
         return None
@@ -666,6 +703,8 @@ def import_kind_from_path(path):
         return 'auto'
     if parts.intersection({'product','products'}):
         return 'products'
+    if parts.intersection({'expense','expenses'}):
+        return 'expenses'
     if parts.intersection({'sale','sales'}):
         return 'sales'
     return None
@@ -818,9 +857,32 @@ def commit_sales_import(db, company_id, user, prepared, file_hash, deduct_stock)
     return {'imported_sales':imported_sales, 'duplicate_file':False,
             'stock_deducted':bool(deduct_stock)}
 
+
+def commit_expense_import(db, company_id, user, prepared, file_hash):
+    if prepared['errors']:
+        raise APIError(400, prepared['errors'][0])
+    db.execute('BEGIN IMMEDIATE')
+    existing = db.execute('SELECT item_count FROM expense_import_batches WHERE company_id=? AND file_hash=?',
+                          (company_id,file_hash)).fetchone()
+    if existing:
+        db.commit()
+        return {'imported_expenses':0, 'duplicate_file':True, 'count':existing['item_count']}
+    try:
+        for row in prepared['rows']:
+            db.execute('''INSERT INTO expenses(company_id,spent_on,category,note,amount_cents,created_by)
+                VALUES(?,?,?,?,?,?)''', (company_id,row['spent_on'],row['category'],row['note'],row['amount_cents'],user['id']))
+        db.execute('INSERT INTO expense_import_batches(company_id,file_hash,item_count,created_by) VALUES(?,?,?,?)',
+                   (company_id,file_hash,len(prepared['rows']),user['id']))
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return {'imported_expenses':len(prepared['rows']), 'duplicate_file':False}
+
 EXPENSE_PERIODS = {'day','3days','week','month','year'}
 EXPENSE_LIST_LIMIT = 500
 EXPENSE_MAX_CENTS = 100_000_000_000
+EXPENSE_DELETE_PERIODS = {'week','month','3months','6months','year'}
 
 def expenses_enabled(db, company_id):
     row = db.execute('SELECT expenses_enabled FROM company_settings WHERE company_id=?', (company_id,)).fetchone()
@@ -863,6 +925,51 @@ def expense_report(db, cid, period):
             'period': period, 'label': window.label, 'start': window.start.isoformat(), 'end': window.end.isoformat(),
             'timezone': zone.key, 'generated_at': datetime.now(zone).isoformat(), 'total_cents': total, 'count': count,
             'average_cents': total // count if count else 0, 'by_category': by_category, 'items': items, 'truncated': count > EXPENSE_LIST_LIMIT}
+
+
+def expense_csv(db, cid, period):
+    import reports
+    if period not in EXPENSE_PERIODS:
+        raise APIError(400, 'Invalid period')
+    zone = expense_zone()
+    window = reports.manual_window(period, zone)
+    first, last = window.start.astimezone(zone).date().isoformat(), window.end.astimezone(zone).date().isoformat()
+    rows = db.execute('''SELECT e.spent_on,e.category,e.note,e.amount_cents,u.name AS added_by
+        FROM expenses e LEFT JOIN users u ON u.id=e.created_by
+        WHERE e.company_id=? AND e.spent_on BETWEEN ? AND ? ORDER BY e.spent_on DESC,e.id DESC''',
+        (cid, first, last)).fetchall()
+    output = io.StringIO(newline='')
+    writer = csv.writer(output)
+    writer.writerow(['date','category','note','amount_cents','added_by'])
+    for row in rows:
+        values = [row['spent_on'],row['category'],row['note'],row['amount_cents'],row['added_by'] or '']
+        writer.writerow([("'" + value if isinstance(value, str) and value.lstrip().startswith(('=', '+', '-', '@')) else value)
+                         for value in values])
+    return output.getvalue().encode('utf-8-sig')
+
+
+def expense_delete_window(period):
+    if period not in EXPENSE_DELETE_PERIODS:
+        raise APIError(400, 'Choose a valid expense deletion period.')
+    zone = expense_zone()
+    now = datetime.now(zone)
+    if period == 'week':
+        start = (now.date() - timedelta(days=6))
+        label = 'the last 7 days'
+    else:
+        months = {'month':1,'3months':3,'6months':6,'year':12}[period]
+        start = add_calendar_months(now, -months).date()
+        label = {'month':'the last month','3months':'the last 3 months',
+                 '6months':'the last 6 months','year':'the last 12 months'}[period]
+    return start.isoformat(), now.date().isoformat(), label
+
+
+def expense_delete_preview(db, cid, period):
+    start, end, label = expense_delete_window(period)
+    row = db.execute('''SELECT COUNT(*) AS count,COALESCE(SUM(amount_cents),0) AS total_cents
+        FROM expenses WHERE company_id=? AND spent_on BETWEEN ? AND ?''', (cid,start,end)).fetchone()
+    return {'period':period,'label':label,'start':start,'end':end,
+            'count':row['count'],'total_cents':row['total_cents']}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -964,8 +1071,12 @@ class Handler(BaseHTTPRequestHandler):
             jar.load(self.headers.get('Cookie',''))
             token = jar['session'].value
             if not re.fullmatch(r'[A-Za-z0-9_-]{43}', token): return None
-            row = db.execute('''SELECT u.id,u.name,u.email,u.role AS account_role,m.role,COALESCE(sw.company_id,u.company_id) AS company_id,c.name AS company_name,s.csrf_token,s.token_hash,CASE WHEN ?=0 THEN 'active' WHEN owner_sub.billing_interval IS NOT NULL THEN CASE WHEN owner_sub.status IN ('active','non_renewing') THEN 'active' ELSE COALESCE(owner_sub.status,'pending') END WHEN owner_sub.trial_ends_at>? AND owner_sub.billing_interval IS NULL THEN 'active' WHEN owner_sub.trial_ends_at IS NOT NULL THEN 'expired' ELSE 'pending' END AS subscription_status FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN session_workspaces sw ON sw.token_hash=s.token_hash JOIN company_memberships m ON m.account_id=u.id AND m.company_id=COALESCE(sw.company_id,u.company_id) JOIN companies c ON c.id=m.company_id LEFT JOIN company_memberships owner_m ON owner_m.company_id=m.company_id AND owner_m.role='owner' AND owner_m.disabled=0 LEFT JOIN business_subscriptions owner_sub ON owner_sub.account_id=owner_m.account_id WHERE s.token_hash=? AND s.expires_at>? AND u.disabled=0 AND m.disabled=0''', (int(subscriptions_enforced()),utc_timestamp(),token_hash(token),int(time.time()))).fetchone()
-            return dict(row) if row else None
+            row = db.execute('''SELECT u.id,u.name,u.email,u.role AS account_role,m.role,COALESCE(sw.company_id,u.company_id) AS company_id,c.name AS company_name,s.csrf_token,s.token_hash,owner_u.email AS owner_email,CASE WHEN ?=0 THEN 'active' WHEN owner_sub.billing_interval IS NOT NULL THEN CASE WHEN owner_sub.status IN ('active','non_renewing') THEN 'active' ELSE COALESCE(owner_sub.status,'pending') END WHEN owner_sub.trial_ends_at>? AND owner_sub.billing_interval IS NULL THEN 'active' WHEN owner_sub.trial_ends_at IS NOT NULL THEN 'expired' ELSE 'pending' END AS subscription_status FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN session_workspaces sw ON sw.token_hash=s.token_hash JOIN company_memberships m ON m.account_id=u.id AND m.company_id=COALESCE(sw.company_id,u.company_id) JOIN companies c ON c.id=m.company_id LEFT JOIN company_memberships owner_m ON owner_m.company_id=m.company_id AND owner_m.role='owner' AND owner_m.disabled=0 LEFT JOIN users owner_u ON owner_u.id=owner_m.account_id LEFT JOIN business_subscriptions owner_sub ON owner_sub.account_id=owner_m.account_id WHERE s.token_hash=? AND s.expires_at>? AND u.disabled=0 AND m.disabled=0''', (int(subscriptions_enforced()),utc_timestamp(),token_hash(token),int(time.time()))).fetchone()
+            if not row: return None
+            user=dict(row)
+            user['billing_exempt']=billing_exempt_email(user.pop('owner_email',None))
+            if user['billing_exempt']: user['subscription_status']='active'
+            return user
         except (KeyError, cookies.CookieError, UnicodeError):
             return None
 
@@ -977,8 +1088,10 @@ class Handler(BaseHTTPRequestHandler):
         return token, csrf
 
     def public_session(self, db, token, csrf, company_id):
-        u = db.execute('''SELECT u.id,u.name,u.email,u.role AS account_role,m.role,m.company_id,c.name AS company_name,CASE WHEN ?=0 THEN 'active' WHEN owner_sub.billing_interval IS NOT NULL THEN CASE WHEN owner_sub.status IN ('active','non_renewing') THEN 'active' ELSE COALESCE(owner_sub.status,'pending') END WHEN owner_sub.trial_ends_at>? AND owner_sub.billing_interval IS NULL THEN 'active' WHEN owner_sub.trial_ends_at IS NOT NULL THEN 'expired' ELSE 'pending' END AS subscription_status FROM users u JOIN company_memberships m ON m.account_id=u.id JOIN companies c ON c.id=m.company_id LEFT JOIN company_memberships owner_m ON owner_m.company_id=m.company_id AND owner_m.role='owner' AND owner_m.disabled=0 LEFT JOIN business_subscriptions owner_sub ON owner_sub.account_id=owner_m.account_id WHERE u.id=? AND m.company_id=? AND u.disabled=0 AND m.disabled=0''', (int(subscriptions_enforced()),utc_timestamp(),token,company_id)).fetchone()
+        u = db.execute('''SELECT u.id,u.name,u.email,u.role AS account_role,m.role,m.company_id,c.name AS company_name,owner_u.email AS owner_email,CASE WHEN ?=0 THEN 'active' WHEN owner_sub.billing_interval IS NOT NULL THEN CASE WHEN owner_sub.status IN ('active','non_renewing') THEN 'active' ELSE COALESCE(owner_sub.status,'pending') END WHEN owner_sub.trial_ends_at>? AND owner_sub.billing_interval IS NULL THEN 'active' WHEN owner_sub.trial_ends_at IS NOT NULL THEN 'expired' ELSE 'pending' END AS subscription_status FROM users u JOIN company_memberships m ON m.account_id=u.id JOIN companies c ON c.id=m.company_id LEFT JOIN company_memberships owner_m ON owner_m.company_id=m.company_id AND owner_m.role='owner' AND owner_m.disabled=0 LEFT JOIN users owner_u ON owner_u.id=owner_m.account_id LEFT JOIN business_subscriptions owner_sub ON owner_sub.account_id=owner_m.account_id WHERE u.id=? AND m.company_id=? AND u.disabled=0 AND m.disabled=0''', (int(subscriptions_enforced()),utc_timestamp(),token,company_id)).fetchone()
         user = dict(u)
+        user['billing_exempt']=billing_exempt_email(user.pop('owner_email',None))
+        if user['billing_exempt']: user['subscription_status']='active'
         user['expenses_enabled'] = expenses_enabled(db, user['company_id'])
         return {'authenticated':True,'user':user,'csrf_token':csrf}
 
@@ -1003,6 +1116,35 @@ class Handler(BaseHTTPRequestHandler):
         self.require(user, {'owner', 'manager'})
         if not expenses_enabled(db, cid):
             raise APIError(403, 'Expense tracking is turned off for this business.')
+        if self.command == 'GET' and path == '/api/expenses/export.csv':
+            params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+            period = params.get('period', ['month'])[0]
+            content = expense_csv(db, cid, period)
+            return self.send_data(200, content, 'text/csv; charset=utf-8',
+                                  {'Content-Disposition': f'attachment; filename="stocbay-expenses-{period}.csv"'})
+        if self.command == 'GET' and path == '/api/expenses/delete-preview':
+            params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+            period = params.get('period', [''])[0]
+            return self.send_data(200, expense_delete_preview(db,cid,period))
+        if self.command == 'DELETE' and path == '/api/expenses/bulk':
+            params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+            period = params.get('period', [''])[0]
+            start, end, label = expense_delete_window(period)
+            expected_count = integer(self.json_body(),'expected_count',0,1_000_000_000)
+            db.execute('BEGIN IMMEDIATE')
+            try:
+                actual_count = db.execute('''SELECT COUNT(*) FROM expenses
+                    WHERE company_id=? AND spent_on BETWEEN ? AND ?''', (cid,start,end)).fetchone()[0]
+                if actual_count != expected_count:
+                    db.rollback()
+                    raise APIError(409,'The expenses changed after review. Check the range and confirm again.')
+                deleted = db.execute('DELETE FROM expenses WHERE company_id=? AND spent_on BETWEEN ? AND ?',
+                                     (cid,start,end)).rowcount
+                db.commit()
+            except Exception:
+                if db.in_transaction: db.rollback()
+                raise
+            return self.send_data(200,{'deleted':deleted,'period':period,'label':label,'start':start,'end':end})
         if self.command == 'GET' and path == '/api/expenses':
             params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
             return self.send_data(200, expense_report(db, cid, params.get('period', ['month'])[0]))
@@ -1073,6 +1215,10 @@ class Handler(BaseHTTPRequestHandler):
             static = {
                 '/': ('templates/index.html', 'text/html; charset=utf-8'),
                 '/favicon.svg': ('static/favicon.svg', 'image/svg+xml'),
+                '/apple-touch-icon.png': ('static/apple-touch-icon.png', 'image/png'),
+                '/icon-192.png': ('static/icon-192.png', 'image/png'),
+                '/icon-512.png': ('static/icon-512.png', 'image/png'),
+                '/pwa.js': ('static/pwa.js', 'text/javascript; charset=utf-8'),
                 '/app.js': ('static/app.js', 'text/javascript; charset=utf-8'),
                 '/styles.css': ('static/styles.css', 'text/css; charset=utf-8'),
                 '/sw.js': ('static/sw.js', 'text/javascript; charset=utf-8'),
@@ -1093,6 +1239,7 @@ class Handler(BaseHTTPRequestHandler):
                 '/icon.svg': ('static/icon.svg', 'image/svg+xml'),
                 '/import-templates/products-import.csv': ('static/import-templates/products-import.csv', 'text/csv; charset=utf-8'),
                 '/import-templates/sales-import.csv': ('static/import-templates/sales-import.csv', 'text/csv; charset=utf-8'),
+                '/import-templates/expenses-import.csv': ('static/import-templates/expenses-import.csv', 'text/csv; charset=utf-8'),
             }
             if path not in static: raise APIError(404,'Not found')
             file, mime = static[path]
@@ -1161,8 +1308,10 @@ class Handler(BaseHTTPRequestHandler):
                     raise
                 return self.send_data(200,self.public_session(db,row['id'],csrf,membership['company_id']),extra={'Set-Cookie':self.session_cookie(token)})
             self.require(user)
-            if subscriptions_enforced() and user.get('subscription_status') != 'active' and path not in ('/api/logout','/api/account','/api/workspaces','/api/workspaces/switch','/api/billing/plans','/api/billing/checkout','/api/billing/verify','/api/billing/manage-link','/api/billing/payment-method/replace','/api/billing/payment-method/unlink'):
+            if subscriptions_enforced() and not user.get('billing_exempt') and user.get('subscription_status') != 'active' and path not in ('/api/logout','/api/account','/api/workspaces','/api/workspaces/switch','/api/billing/plans','/api/billing/checkout','/api/billing/verify','/api/billing/manage-link','/api/billing/payment-method/replace','/api/billing/payment-method/unlink'):
                 raise APIError(402,'An active subscription is required to use this business')
+            if user.get('billing_exempt') and path.startswith('/api/billing/'):
+                raise APIError(403,'Billing is not required for this account')
             cid=user['company_id']
             if self.command in ('POST','PUT','DELETE'):
                 self.csrf(user)
@@ -1173,17 +1322,33 @@ class Handler(BaseHTTPRequestHandler):
                 self.require(user, {'owner','manager'})
                 fields, filename, content = self.import_body()
                 kind = fields.get('kind','').strip().lower() if import_kind == 'auto' else import_kind
-                if kind not in ('products','sales'):
-                    raise APIError(400,'Choose whether to import products or sales')
+                if kind not in ('products','sales','expenses'):
+                    raise APIError(400,'Choose whether to import products, sales, or expenses')
+                if kind == 'expenses' and not expenses_enabled(db,cid):
+                    raise APIError(403,'Expense tracking is turned off for this business.')
                 action = fields.get('action')
                 if action not in ('preview','commit'):
                     raise APIError(400,'Choose preview or commit for the spreadsheet import')
                 deduct_stock = fields.get('deduct_stock','').lower() in ('1','true','yes','on')
-                prepared = prepare_import(db,cid,kind,filename,content,deduct_stock)
+                column_map = None
+                if kind == 'expenses':
+                    supplied_map = {key:fields.get('map_'+key,'').strip() for key in ('date','category','amount','note')}
+                    if any(supplied_map.values()):
+                        column_map = {**supplied_map, 'amount_mode':fields.get('map_amount_mode','currency').strip()}
+                    if action == 'preview' and not column_map:
+                        try:
+                            headings, _ = read_spreadsheet(filename,content)
+                        except SpreadsheetError as exc:
+                            raise APIError(400,str(exc)) from None
+                        if not {'date','category'} <= set(headings) or not ({'amount','amount_cents'} & set(headings)):
+                            return self.send_data(200, {'needs_mapping':True,'columns':headings})
+                prepared = prepare_import(db,cid,kind,filename,content,deduct_stock,column_map)
                 digest = hashlib.sha256(content).hexdigest()
                 if action == 'preview':
-                    prior = db.execute('SELECT item_count FROM import_batches WHERE company_id=? AND kind=? AND file_hash=?',
-                                       (cid,kind,digest)).fetchone()
+                    prior = (db.execute('SELECT item_count FROM expense_import_batches WHERE company_id=? AND file_hash=?',
+                                        (cid,digest)).fetchone() if kind == 'expenses' else
+                             db.execute('SELECT item_count FROM import_batches WHERE company_id=? AND kind=? AND file_hash=?',
+                                        (cid,kind,digest)).fetchone())
                     result = {key:value for key,value in prepared.items()
                               if key not in ('rows','groups','products','skipped','cost_updates')}
                     if kind == 'products':
@@ -1193,6 +1358,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_data(200,result)
                 if kind == 'products':
                     return self.send_data(200,commit_product_import(db,cid,user,prepared,digest))
+                if kind == 'expenses':
+                    return self.send_data(200,commit_expense_import(db,cid,user,prepared,digest))
                 return self.send_data(200,commit_sales_import(db,cid,user,prepared,digest,deduct_stock))
             if self.command == 'POST' and path == '/api/logout':
                 db.execute('DELETE FROM sessions WHERE token_hash=? AND user_id=?',(user['token_hash'],user['id']))
@@ -1222,8 +1389,8 @@ class Handler(BaseHTTPRequestHandler):
                     JOIN companies c ON c.id=m.company_id WHERE m.account_id=? AND m.disabled=0
                     ORDER BY CASE WHEN c.id=? THEN 0 ELSE 1 END,c.name,c.id''',(user['id'],cid)).fetchall()
                 sub = db.execute('SELECT plan,billing_interval,status,trial_started_at,trial_ends_at FROM business_subscriptions WHERE account_id=?',(user['id'],)).fetchone()
-                public_sub=public_subscription(sub)
-                return self.send_data(200,{'workspaces':[dict(r) for r in rows], 'plan':public_sub, 'subscription_required':subscriptions_enforced()})
+                public_sub=public_subscription(sub,user.get('billing_exempt',False))
+                return self.send_data(200,{'workspaces':[dict(r) for r in rows], 'plan':public_sub, 'subscription_required':subscriptions_enforced() and not user.get('billing_exempt',False)})
             if self.command == 'GET' and path == '/api/billing/plans':
                 if user.get('account_role')!='owner': raise APIError(403,'Only the account owner can view billing details')
                 sub=db.execute('SELECT plan,billing_interval,status,trial_started_at,trial_ends_at,paystack_customer_code,paystack_subscription_code FROM business_subscriptions WHERE account_id=?',(user['id'],)).fetchone()
@@ -1240,7 +1407,7 @@ class Handler(BaseHTTPRequestHandler):
                     detail=catalog.get(code,{})
                     options.append({'plan':tier,'interval':interval,'available':bool(code and detail),
                         'amount':detail.get('amount'),'currency':detail.get('currency'),'name':detail.get('name')})
-                current=public_subscription(sub)
+                current=public_subscription(sub,user.get('billing_exempt',False))
                 current['billing_status']=sub['status'] if sub else None
                 current['has_subscription']=bool(sub and sub['paystack_subscription_code'])
                 current.pop('paystack_customer_code',None)
@@ -1436,12 +1603,12 @@ class Handler(BaseHTTPRequestHandler):
                 count=db.execute("SELECT count(*) FROM company_memberships WHERE account_id=? AND role='owner' AND disabled=0",(user['id'],)).fetchone()[0]
                 paid_active=bool(sub and sub['status'] in ('active','non_renewing') and sub['billing_interval'])
                 trial_active=bool(sub and not sub['billing_interval'] and sub['trial_ends_at'] and sub['trial_ends_at']>utc_timestamp())
-                plan_access=paid_active or trial_active
+                plan_access=paid_active or trial_active or user.get('billing_exempt',False)
                 if subscriptions_enforced() and not plan_access:
                     raise APIError(402,'Choose a Basic, Standard or Premium plan to add a business')
-                if subscriptions_enforced() and plan_access and sub['plan']=='basic' and count>=1:
+                if subscriptions_enforced() and not user.get('billing_exempt') and plan_access and sub['plan']=='basic' and count>=1:
                     raise APIError(402,'Basic includes one business. Choose Standard to add more.')
-                if subscriptions_enforced() and plan_access and sub['plan']=='standard' and count>=5:
+                if subscriptions_enforced() and not user.get('billing_exempt') and plan_access and sub['plan']=='standard' and count>=5:
                     raise APIError(402,'Standard includes two to five businesses. Upgrade to Premium for unlimited businesses.')
                 db.execute('BEGIN IMMEDIATE')
                 try:

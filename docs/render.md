@@ -63,6 +63,7 @@ Open the web service's **Environment** page. Add or confirm these values, then c
 | `REGISTRATION_ENABLED` | Keep `0` after creating the first owner. Enable public registration only if you intentionally want anyone to create a workspace. |
 | `SITE_BASE_URL` | Final public HTTPS origin, such as `https://inventory.example.com`, without a trailing slash. |
 | `PAYSTACK_ENFORCE_SUBSCRIPTION` | `0` until live billing is fully configured. Use `1` only when the live plans, keys, callback, and webhook are ready. |
+| `BILLING_EXEMPT_EMAILS` | Optional comma-separated owner account emails that should receive premium access without subscription prompts or business-count limits. Matching is exact and case-insensitive. |
 | `PAYSTACK_SECRET_KEY`, `PAYSTACK_WEBHOOK_SECRET`, plan codes | Live Paystack values only if subscription checkout will be enabled. |
 | `REPORT_TIMEZONE` | Optional IANA timezone for report periods; default is `Africa/Lagos`. |
 | `REPORT_CURRENCY` | Optional three-letter display label, such as `NGN`. It does not convert values. |

@@ -9,6 +9,12 @@
 
 For a local test, see `README.md`. This is a starter app. It needs secure hosting and a security review before real companies use it.
 
+## Install Stocbay on your device
+
+Stocbay can be added to a phone, tablet or computer from its browser; no app-store account is required. Open the production Stocbay site over HTTPS and choose **Install app** on the landing page, or open your profile menu and choose **Install app** after signing in. Follow the browser prompt. On iPhone or iPad, open Stocbay in Safari, tap **Share**, choose **Add to Home Screen**, then tap **Add**. On Android, use the browser menu and choose **Install app** or **Add to Home screen**. On desktop, use the install icon in the address bar or the browser menu when available.
+
+The installed app uses the same account as the website, so your business data syncs when you are online. Offline sales and eligible stock changes stay on the device where you entered them until that device reconnects and syncs.
+
 ## Add a product
 
 While online, choose **Products → Add product** and enter:
@@ -61,7 +67,7 @@ The **Also subtract imported quantities from current stock** box is off by defau
 ## Use a device offline
 
 1. While online, sign in on each private device and choose **Enable offline access**. Wait until the app says it is ready.
-2. When offline, you can record sales and positive restocks for products already on that device. Wait until the app says the change is saved before closing it.
+2. Open **Products** to browse the saved list, search it, and filter by category while offline. Owners and managers can also record positive restocks; adding, editing, importing, exporting and deleting products require a connection. You can record sales and positive restocks for products on that device. Wait until the app says a change is saved before closing it.
 3. Reopen the same site in the same browser profile after a restart. Keep the app open when the internet returns, or reopen it online. It tries to sync on its own. You can also select **Check connection and send saved changes**.
 4. Check **Sales → On this device**. If a change is blocked, later changes wait. Check the reason and compare it with sales or stock history before removing or re-entering it. A change whose response was lost may already be recorded.
 
@@ -89,5 +95,9 @@ Expense tracking is optional and is switched on for each business.
 2. Owners and managers then see **Expenses** in the menu. Enter the date, a category, an optional note and the amount, then choose **Add expense**.
 3. Pick a period (today, last 3 days, this week, this month or this year) to see the total, the amount by category and every entry. Use **Delete** to remove a wrong entry.
 4. Choose **Print / Save PDF** on the Expenses screen, or open **Reports**, pick **Expenses**, create the report and print it from there. Both give the same printable page.
+5. Use **Export CSV** to download every expense in the selected period. Owners and managers can choose **Import spreadsheet**, download the sample template, and upload a CSV or `.xlsx` file. The importer recognizes common headings; if yours differ, match your date, category, amount, and optional note columns in the mapping step. Choose whether custom amount columns contain currency values or integer minor units. Review the validation preview before importing. Importing the same file again will not duplicate its entries.
+6. To clear a date range, choose a duration under **Delete from the last** and select **Delete expenses**. Review the number, total and exact dates before confirming. This permanently removes matching expenses for the current business.
+
+Reports can also be exported as CSV after you create them. Each report export contains the rows and summary currently shown in that report; expense exports on the Expenses screen include the full selected period even when the on-screen list is capped.
 
 Expenses need a connection. They are not saved offline, and they do not change the sales or profit reports.

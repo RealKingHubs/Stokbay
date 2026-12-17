@@ -4,6 +4,8 @@
   const data = window.StocbayLanding;
   const root = document.getElementById('landing');
   if (!data || !root) return;
+  const year = document.getElementById('footer-year');
+  if (year) year.textContent = String(new Date().getFullYear());
 
   const el = (tag, className, text) => {
     const node = document.createElement(tag);

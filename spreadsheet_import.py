@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import csv
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import hashlib
 from io import BytesIO, StringIO
@@ -69,6 +69,9 @@ def _normalize_header(value):
         'cost_cents': 'cost_total_cents',
         'average_purchase_cost_cents': 'purchase_cost_cents', 'cost_price_cents': 'purchase_cost_cents',
         'purchase_cost_per_unit': 'purchase_cost',
+        'expense_date': 'date', 'spent_on': 'date',
+        'expense_category': 'category', 'notes': 'note', 'memo': 'note',
+        'amount_ngn': 'amount', 'expense_amount': 'amount',
     }
     return aliases.get(value, value)
 
@@ -407,6 +410,68 @@ def parse_sales(headers, rows):
                            'created_at': timestamp, 'note': note, 'sku': sku,
                            'quantity': quantity, 'unit_price_cents': price,
                            'cost_total_cents':cost, 'created_by':created_by})
+        except SpreadsheetError as exc:
+            errors.append(str(exc))
+    return output, errors
+
+
+def parse_expenses(headers, rows, today, max_cents):
+    if not {'date', 'category'} <= set(headers) or not ({'amount', 'amount_cents'} & set(headers)):
+        raise SpreadsheetError('Expense sheet needs date, category and either amount or amount_cents headings.')
+    if {'amount', 'amount_cents'} <= set(headers):
+        raise SpreadsheetError('Use either amount or amount_cents, not both.')
+    output, errors = [], []
+    for row in rows:
+        n = row['row_number']
+        try:
+            raw_date = row.get('date', '').strip()
+            numeric_date = re.match(r'^(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})(?:[ T].+)$', raw_date)
+            if numeric_date:
+                raw_date = numeric_date.group(1)
+            spent_on = None
+            # Spreadsheet exports commonly use the business locale (for
+            # example 17/12/2026) rather than ISO dates. Prefer day-first for
+            # ambiguous slash dates, while still accepting clear US dates such
+            # as 12/17/2026.
+            try:
+                if len(raw_date) >= 10 and raw_date[4:5] == '-' and raw_date[7:8] == '-':
+                    spent_on = date.fromisoformat(raw_date[:10])
+                    if len(raw_date) > 10 and raw_date[10] not in ('T', ' '):
+                        spent_on = None
+            except ValueError:
+                spent_on = None
+            if spent_on is None:
+                for pattern in ('%d/%m/%Y','%d-%m-%Y','%d.%m.%Y','%Y/%m/%d','%Y.%m.%d','%d/%m/%y',
+                                '%d-%m-%y','%m/%d/%Y','%m-%d-%Y','%m/%d/%y',
+                                '%d %b %Y','%d %B %Y','%b %d, %Y','%B %d, %Y'):
+                    try:
+                        spent_on = datetime.strptime(raw_date, pattern).date()
+                        break
+                    except ValueError:
+                        continue
+            if spent_on is None:
+                try:
+                    serial = Decimal(raw_date)
+                    if serial.is_finite() and 1 <= serial <= 80000:
+                        spent_on = (datetime(1899, 12, 30) + timedelta(days=float(serial))).date()
+                except (InvalidOperation, ValueError, OverflowError):
+                    pass
+            if spent_on is None or spent_on < date(2000, 1, 1) or spent_on > today + timedelta(days=1):
+                raise SpreadsheetError(f'Row {n}: use a valid expense date such as 2026-12-17 or 17/12/2026.')
+            category = ' '.join(row.get('category', '').split())
+            note = ' '.join(row.get('note', '').split())
+            if not category or len(category) > 40 or any(ord(ch) < 32 for ch in category):
+                raise SpreadsheetError(f'Row {n}: enter an expense category up to 40 characters.')
+            if len(note) > 200 or any(ord(ch) < 32 for ch in note):
+                raise SpreadsheetError(f'Row {n}: note must be 200 characters or fewer.')
+            if 'amount_cents' in headers:
+                amount = _whole_number(row.get('amount_cents', ''), 'amount_cents', n, 1, max_cents)
+            else:
+                amount = _money_cents(row.get('amount', ''), 'amount', n, maximum=max_cents)
+                if amount < 1:
+                    raise SpreadsheetError(f'Row {n}: expense amount must be above zero.')
+            output.append({'row_number': n, 'spent_on': spent_on.isoformat(), 'category': category,
+                           'note': note, 'amount_cents': amount})
         except SpreadsheetError as exc:
             errors.append(str(exc))
     return output, errors

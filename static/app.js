@@ -15,7 +15,7 @@ const canRestock = () => ['owner','manager'].includes(state.session?.user.role) 
 const canSell = () => ['owner','manager','staff'].includes(state.session?.user.role);
 const canSeeFinancials = () => ['owner','manager'].includes(state.session?.user.role);
 const isOwner = () => device.online && state.session?.user.role === 'owner';
-const canManageBilling = () => device.online && state.session?.user.account_role==='owner';
+const canManageBilling = () => device.online && state.session?.user.account_role==='owner' && !state.session?.user.billing_exempt;
 const canReport = () => ['owner','manager'].includes(state.session?.user.role);
 const expensesOn = () => Boolean(state.session?.user.expenses_enabled);
 let reportGeneration = 0, reportData = null, reportBusy = '', businessToDelete = null;
@@ -187,6 +187,7 @@ function showAuth(message = '', mode = 'login') {
   $('#sale-form').inert = false;
   $('#product-search').value = '';
   $('#product-filter').value = 'all';
+  $('#product-category-filter').value = 'all';
   $('#profile-menu').hidden=true;$('#profile-menu-trigger').setAttribute('aria-expanded','false');
   $('#landing').hidden = true; $('#workspace').hidden = true; $('#auth').hidden = false; $('#loading').hidden = true;
   const tab=$(`.auth-tab[data-auth="${mode==='register'?'register':'login'}"]`);if(tab&&!tab.classList.contains('active'))tab.click();
@@ -423,7 +424,7 @@ $$('[data-plan]').forEach(button=>button.addEventListener('click',async event=>{
 $$('.auth-tab').forEach(tab => tab.addEventListener('click', () => { const register = tab.dataset.auth === 'register'; $$('.auth-tab').forEach(t => { const on = t === tab; t.classList.toggle('active', on); t.setAttribute('aria-pressed', String(on)); }); $('#register-fields').hidden = !register; const form = $('#auth-form'); form.elements.company.required = register; form.elements.name.required = register; form.elements.password.minLength = register ? 6 : 0; form.elements.password.autocomplete = register ? 'new-password' : 'current-password'; $('#password-hint').hidden = !register; $('#auth-title').textContent = register ? 'Create your workspace' : 'Welcome back'; $('button[type=submit]',form).innerHTML = register ? 'Create workspace <span>↗</span>' : 'Sign in <span>↗</span>'; formError(form); }));
 function enterAuth(mode) { const target=`#${mode==='register'?'register':'login'}`; if(location.hash===target)showAuth('',mode);else location.hash=target; }
 $('#landing').addEventListener('click',event=>{const button=event.target.closest('[data-entry-auth]');if(button)enterAuth(button.dataset.entryAuth);});
-$('#auth-form').addEventListener('submit', async event => { event.preventDefault(); const form = event.currentTarget; if (!form.reportValidity()) return; const register = $('.auth-tab.active').dataset.auth === 'register'; const body = {email:form.elements.email.value.trim(),password:form.elements.password.value}; if (register) { body.company = form.elements.company.value.trim(); body.name = form.elements.name.value.trim(); if (!body.company || !body.name) return formError(form,'Please complete all required fields.'); } const button = $('button[type=submit]',form); formError(form); setBusy(button,true); try { const session = await api(register ? '/api/register' : '/api/login',{method:'POST',body}); const confirmed = await onlineSession(); if (!accountOf(session) || accountOf(confirmed) !== accountOf(session) || confirmed.csrf_token !== session.csrf_token) throw stale(); form.reset(); signal('account'); await showWorkspace(confirmed,true); } catch (error) { formError(form,error.message); } finally { setBusy(button,false); } });
+$('#auth-form').addEventListener('submit', async event => { event.preventDefault(); const form = event.currentTarget; if (!form.reportValidity()) return; const register = $('.auth-tab.active').dataset.auth === 'register'; const body = {email:form.elements.email.value.trim(),password:form.elements.password.value}; if (register) { body.company = form.elements.company.value.trim(); body.name = form.elements.name.value.trim(); if (!body.company || !body.name) return formError(form,'Please complete all required fields.'); } const button = $('button[type=submit]',form); formError(form); setBusy(button,true); try { const session = await api(register ? '/api/register' : '/api/login',{method:'POST',body}); const confirmed = await onlineSession(); if (!accountOf(session) || accountOf(confirmed) !== accountOf(session) || confirmed.csrf_token !== session.csrf_token) throw stale(); form.reset(); signal('account'); await showWorkspace(confirmed,true); const welcomeName=String(confirmed.user.name||'').trim(); notify(register ? `Welcome to Stocbay${welcomeName ? `, ${welcomeName}` : ''}.` : `Welcome back${welcomeName ? `, ${welcomeName}` : ' to Stocbay'}.`); } catch (error) { formError(form,error.message); } finally { setBusy(button,false); } });
 $('#logout').addEventListener('click', async () => {
   if (!device.online) {
     if (!await StocbayUI.confirm({ title: 'Lock this workspace?', message: 'You are offline, so the server cannot sign you out. Locking clears the saved product list from this browser.', points: ['Unsent sales and drafts stay on this device.', 'Reconnect and sign out before you share this browser.'], confirmLabel: 'Lock workspace', tone: 'warning' })) return;
@@ -535,23 +536,44 @@ function renderOverview() {
   else $('#activity').innerHTML = `<ul class="log-feed" aria-label="Recent activity">${state.movements.slice(0,8).map(m => { const up = m.delta >= 0; return `<li class="log-item ${up ? 'is-in' : 'is-out'}"><span class="log-ic" aria-hidden="true">${up ? '&#8593;' : '&#8595;'}</span><div class="log-main"><strong>${esc(m.name)}</strong><span class="log-meta">${esc(m.reason)} &middot; ${esc(compactDate(m.created_at))}${m.sku ? ` &middot; ${esc(m.sku)}` : ''}</span></div><div class="log-side"><span class="log-delta">${m.delta > 0 ? '+' : ''}${number(m.delta)}</span><small>Now ${number(m.quantity_after)}</small></div></li>`; }).join('')}</ul>`;
 }
 function renderProducts() {
-  $('#product-count').textContent = number(state.products.length);
+  const categorySelect = $('#product-category-filter');
+  const previousCategory = categorySelect.value;
+  const categories = [...new Set(state.products.map(p => String(p.category || '').trim()).filter(Boolean))]
+    .sort((a,b) => a.localeCompare(b,undefined,{sensitivity:'base'}));
+  const hasUncategorized = state.products.some(p => !String(p.category || '').trim());
+  const categoryOptions = ['<option value="all">All categories</option>', ...categories.map(category => `<option value="cat:${esc(encodeURIComponent(category))}">${esc(category)}</option>`), ...(hasUncategorized ? ['<option value="uncategorized">Uncategorized</option>'] : [])];
+  categorySelect.innerHTML = categoryOptions.join('');
+  if ([...categorySelect.options].some(option => option.value === previousCategory)) categorySelect.value = previousCategory;
+  else categorySelect.value = 'all';
+  const offlineNote = $('#products-offline-note');
+  offlineNote.hidden = device.online;
+  offlineNote.textContent = device.productsReady && device.snapshot
+    ? 'Offline: showing the product list saved on this device. Stock estimates include saved changes and will sync when you reconnect.'
+    : device.productsReady
+      ? 'Offline: showing products already loaded in this session. Turn on offline access while online to keep the list available after a reload.'
+      : 'No product list is saved on this device. Connect, turn on offline access, and load Products to save a list for offline use.';
   $('#delete-all-products').hidden = !isOwner();
   $('#products-danger-zone').hidden = !isOwner();
   $('#delete-all-products').disabled = state.products.length === 0 || Boolean(state.errors.products);
-  if (state.errors.products) return void ($('#products-list').innerHTML = failed('products'));
+  if (state.errors.products) { $('#product-count').textContent = number(state.products.length); return void ($('#products-list').innerHTML = failed('products')); }
   const query = $('#product-search').value.trim().toLowerCase();
   const belowCostOption = $('#product-filter option[value="below-cost"]');
   belowCostOption.hidden = !canSeeFinancials();
   if (!canSeeFinancials() && $('#product-filter').value === 'below-cost') $('#product-filter').value = 'all';
   const filter = $('#product-filter').value;
+  const categoryFilter = categorySelect.value;
+  const selectedCategory = categoryFilter.startsWith('cat:') ? decodeURIComponent(categoryFilter.slice(4)) : '';
   const list = estimatedProducts().filter(p => {
     const matchesSearch = [p.name,p.sku,p.category].some(x => String(x || '').toLowerCase().includes(query));
+    const normalizedCategory = String(p.category || '').trim();
+    const matchesCategory = categoryFilter === 'all' || (categoryFilter === 'uncategorized' ? !normalizedCategory : normalizedCategory === selectedCategory);
     const wholesale = p.effective_wholesale_price_cents ?? p.calculated_wholesale_price_cents;
     const matchesFilter = filter === 'missing-sell' ? p.price_cents == null : filter === 'missing-wholesale' ? wholesale == null : filter === 'below-cost' ? canSeeFinancials() && p.price_cents != null && p.cost_price_cents != null && p.cost_price_cents > p.price_cents : true;
-    return matchesSearch && matchesFilter;
+    return matchesSearch && matchesCategory && matchesFilter;
   });
-  $('#products-list').innerHTML = !list.length && (query || filter !== 'all') ? '<div class="empty"><strong>No matching products.</strong>Adjust the search or price filter.</div>' : productTable(list,true);
+  const filtering = Boolean(query) || filter !== 'all' || categoryFilter !== 'all';
+  $('#product-count').textContent = filtering ? `${number(list.length)} of ${number(state.products.length)}` : number(state.products.length);
+  $('#products-list').innerHTML = !list.length && filtering ? '<div class="empty"><strong>No matching products.</strong>Adjust the search or filters.</div>' : productTable(list,true);
 }
 function renderSales() {
   renderSalesProductSearch();
@@ -636,6 +658,7 @@ function renderTeam() { if (!isOwner()) return; $('#team-count').textContent = s
 function renderAll() { renderOverview(); renderProducts(); renderSales(); renderTeam(); renderSync(); }
 $('#product-search').addEventListener('input',renderProducts);
 $('#product-filter').addEventListener('change',renderProducts);
+$('#product-category-filter').addEventListener('change',renderProducts);
 $$('.close-dialog').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
 function openDialog(id) { const dialog = $('#'+id); formError(dialog); dialog.showModal(); }
 function findById(list,id) { return list.find(item => String(item.id) === String(id)); }
@@ -943,21 +966,24 @@ $('#sales-csv-export').addEventListener('click', async () => {
   } catch (error) { if (current(ctx)) notify(error.message); }
 });
 
-let importFile = null, importPreview = null;
+let importFile = null, importPreview = null, expenseColumnMap = null;
 function startImport(kind) {
   if (!device.online) return notify('Connect to import a spreadsheet.');
   if (device.queue.length) return notify('Sync or resolve saved changes on this device before importing.');
-  const products = kind === 'products';
-  importFile = null; importPreview = null;
+  const products = kind === 'products', expenses = kind === 'expenses';
+  importFile = null; importPreview = null; expenseColumnMap = null;
   $('#import-form').reset();
   $('#import-kind').value = kind;
-  $('#import-title').textContent = products ? 'Import products' : 'Import sales';
+  $('#import-title').textContent = products ? 'Import products' : expenses ? 'Import expenses' : 'Import sales';
   $('#import-description').textContent = products
     ? 'Add new products and their opening stock to this business.'
-    : 'Add sales rows to confirmed history. Sales with the same sale_id become one sale.';
-  $('#import-template').href = products ? '/import-templates/products-import.csv' : '/import-templates/sales-import.csv';
-  $('#import-stock-option').hidden = products;
+    : expenses ? 'Add dated expenses from a CSV or Excel spreadsheet. Review the preview before importing.'
+      : 'Add sales rows to confirmed history. Sales with the same sale_id become one sale.';
+  $('#import-template').href = products ? '/import-templates/products-import.csv' : expenses ? '/import-templates/expenses-import.csv' : '/import-templates/sales-import.csv';
+  $('#import-stock-option').hidden = products || expenses;
   $('#import-preview').hidden = true;
+  $('#import-mapping').hidden = true;
+  $('#import-mapping').replaceChildren();
   $('#import-summary').textContent = '';
   $('#import-errors').replaceChildren();
   $('#import-status').hidden = true;
@@ -967,9 +993,13 @@ function startImport(kind) {
 }
 $('#product-import').addEventListener('click',()=>startImport('products'));
 $('#sales-import').addEventListener('click',()=>startImport('sales'));
+$('#expense-import').addEventListener('click',()=>startImport('expenses'));
 $('#import-file').addEventListener('change',event=>{
   importFile = event.currentTarget.files?.[0] || null;
   importPreview = null;
+  expenseColumnMap = null;
+  $('#import-mapping').hidden = true;
+  $('#import-mapping').replaceChildren();
   $('#import-preview').hidden = true;
   $('#import-submit').disabled = true;
   $('#import-preview-button').disabled = !importFile;
@@ -983,22 +1013,39 @@ async function uploadImport(action) {
   form.append('kind',$('#import-kind').value);
   form.append('action',action);
   form.append('deduct_stock',$('#import-deduct-stock').checked ? '1' : '0');
+  if ($('#import-kind').value === 'expenses' && expenseColumnMap) {
+    for (const key of ['date','category','amount','note']) if (expenseColumnMap[key]) form.append(`map_${key}`,expenseColumnMap[key]);
+    form.append('map_amount_mode',expenseColumnMap.amount_mode);
+  }
   form.append('file',importFile,importFile.name);
   return api('/api/import',{method:'POST',body:form,timeout:120000});
+}
+function importPreviewReady() {
+  if (!importFile) return false;
+  if ($('#import-kind').value !== 'expenses' || $('#import-mapping').hidden) return true;
+  return ['date','category','amount'].every(key=>Boolean($('#import-mapping').querySelector(`[name="map_${key}"]`)?.value));
 }
 $('#import-preview-button').addEventListener('click',async event=>{
   const button=event.currentTarget;button.disabled=true;setBusy(button,true,'Checking...');
   $('#import-status').hidden=true;$('#import-submit').disabled=true;$('#import-errors').replaceChildren();
   try {
     importPreview=await uploadImport('preview');
-    const products=$('#import-kind').value==='products';
-    const count=products?importPreview.import_count:importPreview.sale_count;
-    const label=products?'new products':'sales';
+    if (importPreview.needs_mapping) {
+      showExpenseColumnMapping(importPreview.columns || []);
+      $('#import-preview').hidden = true;
+      $('#import-submit').disabled = true;
+      return;
+    }
+    $('#import-mapping').hidden = true;
+    const kind=$('#import-kind').value, products=kind==='products', expenses=kind==='expenses';
+    const count=products||expenses?importPreview.import_count:importPreview.sale_count;
+    const label=products?'new products':expenses?'expenses':'sales';
     $('#import-summary').textContent=importPreview.duplicate_file
-      ? `This exact file was already imported (${importPreview.count} ${products?'products':'sales'}). It will not be added again.`
+      ? `This exact file was already imported (${importPreview.count} ${products?'products':expenses?'expenses':'sales'}). It will not be added again.`
       : products
         ? `${number(count)} new products; ${number(importPreview.skipped_count)} existing SKUs skipped; ${number(importPreview.cost_update_count||0)} existing cost prices updated when supplied; ${number(importPreview.generated_sku_count)} SKUs generated for blank or repeated models; ${number(importPreview.consolidated_count)} duplicate rows combined; ${number(importPreview.missing_price_count)} selling prices left blank for later editing.`
-        : `${number(count)} ${label} found across ${number(importPreview.row_count)} spreadsheet rows.`;
+        : expenses ? `${number(importPreview.row_count)} rows checked; ${number(count)} valid expenses totaling ${money(importPreview.total_cents)}${importPreview.errors?.length ? `; fix ${number(importPreview.errors.length)} rows below.` : '.'}`
+          : `${number(count)} ${label} found across ${number(importPreview.row_count)} spreadsheet rows.`;
     for(const row of (importPreview.skipped_rows||[])){const item=document.createElement('li');item.textContent=`Row ${row.row_number}: SKU ${row.sku} already exists; product skipped${row.cost_price_update ? ', saved cost price will be updated' : ''}.`;$('#import-errors').append(item);}
     for(const row of (importPreview.generated_rows||[])){const item=document.createElement('li');item.textContent=`Row ${row.row_number}: generated SKU ${row.sku} because the model is blank or repeated.`;$('#import-errors').append(item);}
     for(const message of (importPreview.errors||[]).slice(0,20)){const item=document.createElement('li');item.textContent=message;$('#import-errors').append(item);}
@@ -1006,20 +1053,53 @@ $('#import-preview-button').addEventListener('click',async event=>{
     $('#import-preview').hidden=false;
     $('#import-submit').disabled=!importPreview.can_import;
   } catch(error) { $('#import-status').textContent=error.message||'Could not check the spreadsheet.';$('#import-status').hidden=false; }
-  finally { setBusy(button,false);button.disabled=!importFile; }
+  finally { setBusy(button,false);button.disabled=!importPreviewReady(); }
 });
+function showExpenseColumnMapping(columns) {
+  const panel=$('#import-mapping'); panel.replaceChildren(); panel.hidden=false;
+  const heading=document.createElement('strong'); heading.textContent='Match your spreadsheet columns'; panel.append(heading);
+  const intro=document.createElement('p'); intro.className='field-hint'; intro.textContent='Choose which of your headings contains each expense field. Your column names can be different.'; panel.append(intro);
+  const choices=[['date','Expense date',true],['category','Category',true],['amount','Amount',true],['note','Note',false]];
+  const normalized=value=>value.toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'');
+  const guesses={date:['date','spent_on','expense_date','transaction_date','transaction_day','day','date_of_expense'],category:['category','expense_category','expense_type','type','cost_type'],amount:['amount','amount_ngn','expense_amount','total','total_amount','value','cost'],note:['note','notes','memo','description','details','purpose','reason']};
+  for(const [key,label,required] of choices){
+    const field=document.createElement('label'); field.textContent=label+(required?' *':'');
+    const select=document.createElement('select'); select.name=`map_${key}`; select.required=required;
+    const empty=document.createElement('option');empty.value='';empty.textContent=required?'Choose a column':'No note column';select.append(empty);
+    for(const column of columns){const option=document.createElement('option');option.value=column;option.textContent=column.replaceAll('_',' ');select.append(option);}
+    const match=columns.find(column=>guesses[key].includes(normalized(column)));
+    if(match)select.value=match;
+    field.append(select);panel.append(field);
+  }
+  const modeField=document.createElement('label');modeField.textContent='Amount format';
+  const mode=document.createElement('select');mode.name='map_amount_mode';
+  mode.add(new Option('Currency amount (for example, 250.00)','currency'));
+  mode.add(new Option('Integer minor units (for example, 25000 cents)','cents'));
+  modeField.append(mode);panel.append(modeField);
+  const amountSelect=panel.querySelector('[name="map_amount"]');
+  const suggestMode=()=>{mode.value=/_cents$/.test(amountSelect.value)?'cents':'currency';};
+  amountSelect.addEventListener('change',suggestMode);suggestMode();
+  panel.querySelectorAll('select').forEach(select=>select.addEventListener('change',()=>{
+    expenseColumnMap=Object.fromEntries(choices.map(([key])=>[key,panel.querySelector(`[name="map_${key}"]`).value]).filter(([,value])=>value));
+    expenseColumnMap.amount_mode=mode.value;
+    $('#import-preview-button').disabled=!importPreviewReady();
+  }));
+  expenseColumnMap=Object.fromEntries(choices.map(([key])=>[key,panel.querySelector(`[name="map_${key}"]`).value]).filter(([,value])=>value));
+  expenseColumnMap.amount_mode=mode.value;
+}
 $('#import-form').addEventListener('submit',async event=>{
   event.preventDefault();if(!importPreview?.can_import)return;
   const button=$('#import-submit');setBusy(button,true,'Importing...');$('#import-status').hidden=true;
   try {
     const result=await uploadImport('commit');
     $('#import-dialog').close();
-    const products=$('#import-kind').value==='products';
+    const kind=$('#import-kind').value, products=kind==='products', expenses=kind==='expenses';
     if(result.duplicate_file) notify('This spreadsheet was already imported; no duplicate records were added.');
     else if(products) notify(`${number(result.imported)} products imported; ${number(result.skipped||0)} existing products skipped; ${number(result.updated_costs||0)} cost prices updated; ${number(result.generated_skus||0)} SKUs generated.`);
+    else if(expenses) notify(`${number(result.imported_expenses)} expenses imported.`);
     else notify(`${number(result.imported_sales)} sales imported${result.stock_deducted?' and stock reduced.':' as history; stock unchanged.'}`);
-    const keys=products?['products','movements']:['sales',...(result.stock_deducted?['products','movements']:[])];
-    await refresh(keys);
+    if(expenses) await window.StocbayExpenses?.reload();
+    else { const keys=products?['products','movements']:['sales',...(result.stock_deducted?['products','movements']:[])]; await refresh(keys); }
   } catch(error) { $('#import-status').textContent=error.message||'Could not import this spreadsheet.';$('#import-status').hidden=false; }
   finally { setBusy(button,false);button.disabled=!importPreview?.can_import; }
 });
@@ -1451,10 +1531,11 @@ function clearReport() {
   reportError(); renderReportControls();
 }
 function renderReportControls() {
-  const generate = $('#generate-report'), print = $('#print-report');
+  const generate = $('#generate-report'), print = $('#print-report'), exportButton = $('#export-report');
   generate.disabled = !device.online || !canReport() || device.syncing || Boolean(reportBusy);
   generate.textContent = reportBusy === 'create' ? 'Creating…' : reportData ? 'Refresh report' : 'Create report';
   print.disabled = !device.online || !canReport() || !reportData || Boolean(reportBusy);
+  exportButton.disabled = !canReport() || !reportData || Boolean(reportBusy);
   print.textContent = reportBusy === 'print' ? 'Preparing…' : 'Print / Save PDF';
   const expenseOption = $('#report-type-expenses'); expenseOption.hidden = expenseOption.disabled = !expensesOn();
   if (!expensesOn() && selectedReport() === 'expenses') $('#report-type').value = 'summary';
@@ -1600,6 +1681,23 @@ $('#print-report').addEventListener('click', async () => {
       reportError(error.message);
     }
   } finally { if (generation === reportGeneration) { reportBusy = ''; renderReportControls(); } }
+});
+function reportCsvRows(data, type) {
+  if (type === 'expenses') return {headers:['date','category','note','amount_cents','added_by'], rows:data.items.map(row=>[row.spent_on,row.category,row.note,row.amount_cents,row.added_by||''])};
+  if (type === 'products') return {headers:['product','sku','units_sold','revenue_cents','discount_cents','cost_total_cents','gross_profit_cents','unknown_cost_units'], rows:data.product_summary.map(row=>[row.name,row.sku,row.units,row.revenue_cents,row.discount_cents,row.cost_total_cents,row.gross_profit_cents,row.unknown_cost_units])};
+  if (type === 'top-sellers') return {headers:['ranking','rank','product','sku','units_sold','revenue_cents'], rows:[...data.top_units.map((row,i)=>['units',i+1,row.name,row.sku,row.units,row.revenue_cents]),...data.top_revenue.map((row,i)=>['revenue',i+1,row.name,row.sku,row.units,row.revenue_cents])]};
+  if (type === 'low-stock') return {headers:['product','sku','quantity','reorder_level'], rows:data.low_stock.map(row=>[row.name,row.sku,row.quantity,row.reorder_level])};
+  const fields=['company_name','period','label','start','end','timezone','generated_at','sales_count','total_cents','sales_before_discount_cents','units_sold','average_cents','discount_cents','total_cost_cents','gross_profit_cents','inventory_units','inventory_cents','low_stock_count','unknown_cost_units'];
+  return {headers:fields, rows:[fields.map(field=>field==='low_stock_count'?data.low_stock.length:(data[field]??''))]};
+}
+$('#export-report').addEventListener('click', () => {
+  if (!canReport() || !reportData || reportBusy) return;
+  const type=selectedReport(), {headers,rows}=reportCsvRows(reportData,type);
+  const cell=value=>{let text=String(value??'');if(typeof value==='string'&&/^[\s]*[=+@-]/.test(text))text="'"+text;return `"${text.replaceAll('"','""')}"`;};
+  const content='\uFEFF'+[headers,...rows].map(row=>row.map(cell).join(',')).join('\r\n');
+  const url=URL.createObjectURL(new Blob([content],{type:'text/csv;charset=utf-8'}));
+  const link=document.createElement('a');link.href=url;link.download=`stocbay-${type}-${selectedReportPeriod()}.csv`;link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
 });
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => { device.shell = Boolean(navigator.serviceWorker.controller); renderSync(); });
